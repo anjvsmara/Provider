@@ -473,28 +473,23 @@ function KIT_EPISODE_MATCH(item, titles, ep) {
     });
 }
 
+// Hindari bergantung pada global URL: beberapa embedded JS runtime Nuvio tidak mengeksposnya.
+function KIT_ABSOLUTE_URL_PARTS(value) {
+    const match = String(value || "").trim().match(/^([a-z][a-z0-9+.-]*:\/\/[^/?#]+)(\/[^?#]*)?(?:[?#][\s\S]*)?$/i);
+    return match ? { origin: match[1], pathname: match[2] || "/" } : null;
+}
 function KIT_DIRECT_EPISODE_URL(item, ep) {
-    try {
-        const page = new URL(item.url);
-        let slug = page.pathname.replace(/^\/(?:anime|series)\//i, "/").replace(/\/+$/, "");
-        slug = slug.slice(slug.lastIndexOf("/") + 1);
-        slug = slug.replace(/-subtitle-indonesia$/i, "");
-        if (!slug || !/^[a-z0-9-]+$/i.test(slug)) return "";
-        page.pathname = "/" + slug + "-episode-" + Number(ep) + "-subtitle-indonesia/";
-        page.search = "";
-        page.hash = "";
-        return page.href;
-    } catch (_) {
-        return "";
-    }
+    const parts = KIT_ABSOLUTE_URL_PARTS(item && item.url);
+    if (!parts || !Number.isFinite(Number(ep)) || Number(ep) < 1) return "";
+    let slug = parts.pathname.replace(/^\/(?:anime|series)\//i, "/").replace(/\/+$/, "");
+    slug = slug.slice(slug.lastIndexOf("/") + 1);
+    slug = slug.replace(/-subtitle-indonesia$/i, "");
+    if (!slug || !/^[a-z0-9-]+$/i.test(slug)) return "";
+    return parts.origin + "/" + slug + "-episode-" + Number(ep) + "-subtitle-indonesia/";
 }
 function KIT_DIRECT_EPISODE_VALID(html, url, titles, ep) {
-    try {
-        const path = new URL(url).pathname.toLowerCase();
-        if (!path.includes("-episode-" + Number(ep) + "-")) return false;
-    } catch (_) {
-        return false;
-    }
+    const parts = KIT_ABSOLUTE_URL_PARTS(url);
+    if (!parts || !parts.pathname.toLowerCase().includes("-episode-" + Number(ep) + "-")) return false;
     const source = String(html || "")
         .replace(/<script[\s\S]*?<\/script>/gi, " ")
         .replace(/<style[\s\S]*?<\/style>/gi, " ");
