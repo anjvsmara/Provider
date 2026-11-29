@@ -453,6 +453,75 @@ function KIT_PAGE_TITLE(html) {
     return KIT_KEY(KIT_BASE(title));
 }
 
+// Fallback sangat terbatas: hanya membentuk URL episode langsung dari halaman anime yang sudah cocok.
+function KIT_EPISODE_MATCH(item, titles, ep) {
+    if (!item || Number(item.episodeNum) !== Number(ep)) return false;
+    const urlSlug = String(item.url || "").split(/[?#]/)[0].split("/").filter(Boolean).pop() || "";
+    const candidates = [item.title, urlSlug.replace(/[-_]+/g, " ")].filter(Boolean);
+    const wanted = titles.map(title => KIT_KEY(KIT_BASE(title))).filter(key => key.length >= 8);
+    return candidates.some(candidate => {
+        const core = KIT_KEY(KIT_BASE(String(candidate).replace(/\b(?:episode|eps?|ep)\s*0*\d+(?:\.\d+)?[\s\S]*$/i, " ")));
+        if (!core) return false;
+        return wanted.some(key => {
+            if (core.includes(key) || key.includes(core)) return true;
+            const a = [...new Set(key.match(/[a-z0-9]+/g) || [])];
+            const b = [...new Set(core.match(/[a-z0-9]+/g) || [])];
+            if (a.length < 2 || b.length < 2) return false;
+            const bs = new Set(b);
+            return a.filter(word => bs.has(word)).length / a.length >= 0.9;
+        });
+    });
+}
+
+function KIT_DIRECT_EPISODE_URL(item, ep) {
+    try {
+        const page = new URL(item.url);
+        let slug = page.pathname.replace(/^\/(?:anime|series)\//i, "/").replace(/\/+$/, "");
+        slug = slug.slice(slug.lastIndexOf("/") + 1);
+        slug = slug.replace(/-subtitle-indonesia$/i, "");
+        if (!slug || !/^[a-z0-9-]+$/i.test(slug)) return "";
+        page.pathname = "/" + slug + "-episode-" + Number(ep) + "-subtitle-indonesia/";
+        page.search = "";
+        page.hash = "";
+        return page.href;
+    } catch (_) {
+        return "";
+    }
+}
+function KIT_DIRECT_EPISODE_VALID(html, url, titles, ep) {
+    try {
+        const path = new URL(url).pathname.toLowerCase();
+        if (!path.includes("-episode-" + Number(ep) + "-")) return false;
+    } catch (_) {
+        return false;
+    }
+    const source = String(html || "")
+        .replace(/<script[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style[\s\S]*?<\/style>/gi, " ");
+    const candidates = [];
+    const headings = /<h1\b[^>]*>([\s\S]*?)<\/h1>/gi;
+    const docTitles = /<title\b[^>]*>([\s\S]*?)<\/title>/gi;
+    let match;
+    while ((match = headings.exec(source))) candidates.push(match[1]);
+    while ((match = docTitles.exec(source))) candidates.push(match[1]);
+    return candidates.some(candidate => {
+        const raw = o(candidate.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+        const episodeMatch = raw.match(/\b(?:episode|eps?|ep)\s*0*(\d+(?:\.\d+)?)/i);
+        return !!episodeMatch && Number(episodeMatch[1]) === Number(ep);
+    });
+}
+async function KIT_DIRECT_EPISODE(item, titles, ep) {
+    const url = KIT_DIRECT_EPISODE_URL(item, ep);
+    if (!url) return null;
+    try {
+        const page = await g(url);
+        if (!KIT_DIRECT_EPISODE_VALID(page.html, page.url, titles, ep)) return null;
+        return { url: page.url, html: page.html };
+    } catch (_) {
+        return null;
+    }
+}
+
 async function KIT_VERIFY(results, titles, showCache) {
     const entrySeason = KIT_ENTRY_SEASON(titles);
     const want = [...new Set(
@@ -514,11 +583,17 @@ async function KIT(raw, epParam) {
         if (!pick)
             return [r(KIT_DEBUG(res, titles))];
         const eps = await S(pick.url, search.showCache);
-        const hit = eps.find(x => x.episodeNum === ep);
+        const hit = eps.find(x => KIT_EPISODE_MATCH(x, titles, ep));
         if (!hit) {
-            if (!eps.length)
-                return [r("Anime ditemukan, tetapi daftar episode belum tersedia di Hidori: " + pick.title)];
-            return [r("Episode " + ep + " belum tersedia di " + pick.title + " (tersedia " + eps.length + " episode)")];
+            // Fallback hanya saat indeks episode normal gagal; judul dan nomor episode wajib cocok.
+            const direct = await KIT_DIRECT_EPISODE(pick, titles, ep);
+            if (!direct) {
+                if (!eps.length)
+                    return [r("Anime ditemukan, tetapi daftar episode belum tersedia di Hidori: " + pick.title)];
+                return [r("Episode " + ep + " belum tersedia di " + pick.title + " (tersedia " + eps.length + " episode)")];
+            }
+            const directStreams = await $(direct.url);
+            return directStreams.length ? directStreams : [r("Episode ditemukan, tetapi link stream tidak tersedia")];
         }
         const st = await $(hit.url);
         return st.length ? st : [r("Episode ditemukan, tetapi link stream tidak tersedia")];
