@@ -14,7 +14,7 @@ function debug(stage, detail) {
 
 function debugStream(msg) {
     return {
-        name: String(msg).slice(0, 180),
+        name: String(msg).slice(0, 400),
         title: "DEBUG",
         url: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4",
         quality: "360p"
@@ -1167,14 +1167,13 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
         const parsed = raw.match(/^(?:kitsu:)?(\d+)(?::(\d+(?:\.\d+)?))?$/i);
 
         if (!parsed) {
-            throw new Error("Format ID harus kitsu:ID atau kitsu:ID:episode");
+            throw new Error("ID Kitsu tidak valid");
         }
 
         const kitsuId = parsed[1];
         const embeddedEpisode = parsed[2] ? Number(parsed[2]) : null;
-        const epNum = embeddedEpisode || Number(episode);
-
-        if (!Number.isFinite(epNum) || epNum <= 0) {
+        const requestedEpisode = embeddedEpisode ?? (episode == null || episode === -1 || episode === "-1" ? null : Number(episode));
+        if (requestedEpisode !== null && (!Number.isFinite(requestedEpisode) || requestedEpisode <= 0)) {
             throw new Error("Nomor episode tidak valid");
         }
 
@@ -1189,6 +1188,11 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
                 : 1);
 
         mediaType = info.subtype === "movie" ? "movie" : "tv";
+        const epNum = requestedEpisode ?? (mediaType === "movie" ? 1 : null);
+        if (epNum === null || (mediaType === "movie" && !Number.isInteger(epNum))) {
+            failureStage = "INITIALIZATION";
+            throw new Error("Nomor episode tidak valid");
+        }
 
         failureStage = "ANILIST_METADATA";
         const baseTitle = info.title
@@ -1380,8 +1384,8 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
                 + " | S" + seasonNum + "E" + epNum
                 + " | Type: " + mediaType + "]";
             const message = (!results.length
-                ? "Anime tidak ditemukan di Samehadaku: " + title
-                : "Judul belum cocok di Samehadaku: " + title
+                ? (mediaType === "movie" ? "Film" : "Anime") + " tidak ada di situs: " + title
+                : "Judul belum cocok: " + title
                     + (suggestions.length
                         ? " | Kandidat pencarian: " + suggestions.join(" / ")
                         : "")) + context;
@@ -1405,7 +1409,7 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
                 if (streams.length) return streams;
             }
             debug("Kitsu result", "Film ditemukan tetapi belum ada stream");
-            return [debugStream("Film ditemukan, tetapi link stream belum tersedia di Samehadaku")];
+            return [debugStream("Film ditemukan, tetapi link stream tidak tersedia")];
         }
 
         failureStage = "EPISODE_METADATA";
@@ -1452,15 +1456,15 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
         }
 
         const failureMessage = foundEpisode
-            ? "EPISODE_FOUND_NO_VERIFIED_STREAM: Episode ditemukan, tetapi tidak ada sumber media yang berhasil diverifikasi"
-            : "Episode " + epNum + " belum tersedia di Samehadaku";
+            ? "Episode ditemukan, tetapi link stream tidak tersedia"
+            : "Episode " + epNum + " belum tersedia: " + info.title;
         debug("Kitsu result", failureMessage);
         return [debugStream(failureMessage)];
     } catch (err) {
         const detail = err && err.message ? err.message : String(err);
         const message = failureStage === "INITIALIZATION"
-            ? "INPUT_OR_SETUP_ERROR: " + detail
-            : "SOURCE_REQUEST_FAILED [" + failureStage + "]: " + detail;
+            ? detail
+            : "Pencarian gagal: " + detail + " [" + failureStage + "]";
         debug("Kitsu getStreams error", message);
         return [debugStream(message)];
     }

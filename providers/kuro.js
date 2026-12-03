@@ -493,12 +493,12 @@ async function KIT_SEARCH(titles) {
     const seenUrl = new Set();
     return [].concat(...parts).filter(x => !seenUrl.has(x.url) && seenUrl.add(x.url));
 }
-function KIT_DEBUG(results, titles) {
+function KIT_DEBUG(results, titles, movie = false) {
     const title = titles[0] || "judul dari Kitsu";
     const candidates = results.slice(0, 3).map(item => item.title).filter(Boolean);
     if (!results.length)
-        return "Anime tidak ditemukan di Kuronime: " + title;
-    return "Judul belum cocok di Kuronime: " + title
+        return (movie ? "Film" : "Anime") + " tidak ada di situs: " + title;
+    return "Judul belum cocok: " + title
         + (candidates.length ? " | Kandidat pencarian: " + candidates.join(" / ") : "");
 }
 let KIT_SHOW_CACHE = new Map();
@@ -626,7 +626,7 @@ async function KIT(raw, epParam) {
         const ep = mm[2] ? Number(mm[2]) : (epParam == null ? null : Number(epParam));
         const siteEpisode = ep + (KIT_EPISODE_OFFSET[mm[1]] || 0);
         if (!ep)
-            return [O("Nomor episode tidak terbaca dari ID Kitsu")];
+            return [O("Nomor episode tidak valid")];
         const kit = await KIT_TITLES(mm[1]);
         const titles = kit.titles;
         KIT_SHOW_CACHE = new Map();
@@ -655,12 +655,10 @@ async function KIT(raw, epParam) {
                 : null;
 
             return [O(nums.length
-                ? "Judul ditemukan: " + pick.title
-                    + " | Episode " + siteEpisode + " (Kitsu " + ep + ") tidak tersedia di Kuronime"
+                ? "Episode " + ep + " belum tersedia: " + pick.title + " | Nomor di situs: " + siteEpisode
                     + " | Episode terbaca: " + nums.length
                     + " | Rentang nomor: " + range
-                : "Judul ditemukan: " + pick.title
-                    + " | Daftar episode tidak tersedia atau tidak terbaca di Kuronime")];
+                : "Daftar episode belum tersedia: " + pick.title)];
         }
         const st = await $(hit.url);
         return st.length ? st : [O("Episode ditemukan, tetapi link stream tidak tersedia")];
@@ -674,15 +672,15 @@ async function KIT_MOVIE(raw) {
     try {
         const mm = String(raw).match(/^kitsu:(\d+)(?::\d+)?$/i);
         if (!mm)
-            return [O("ID movie Kitsu tidak valid")];
+            return [O("ID Kitsu tidak valid")];
 
         const kit = await KIT_TITLES(mm[1]);
         if (kit.type && kit.type !== "movie")
-            return [O("Data Kitsu bukan anime movie: " + kit.type)];
+            return [O("ID Kitsu bukan film: " + kit.type)];
 
         const titles = kit.titles || [];
         if (!titles.length)
-            return [O("Judul movie dari Kitsu kosong")];
+            return [O("Judul film dari Kitsu tidak tersedia")];
 
         const movieAliases = [kit.movieAlias].filter(Boolean);
         ;
@@ -693,9 +691,9 @@ async function KIT_MOVIE(raw) {
 
         if (!pick) {
             if (KIT_AMBIG)
-                return [O("Movie memiliki beberapa kandidat: " +
+                return [O("Ada beberapa judul yang cocok: " +
                     KIT_AMBIG.map(x => x.title).join(" / "))];
-            return [O(KIT_DEBUG(results, titles))];
+            return [O(KIT_DEBUG(results, titles, true))];
         }
 
         const html = KIT_SHOW_CACHE.get(pick.url) ||
@@ -711,13 +709,13 @@ async function KIT_MOVIE(raw) {
         );
 
         if (!watch)
-            return [O("Halaman movie ditemukan, tetapi link Nonton tidak ditemukan: " + pick.title)];
+            return [O("Film ditemukan, tetapi link episode tidak tersedia: " + pick.title)];
 
         const watchUrl = new URL(watch.url, pick.url).href;
         const streams = await $(watchUrl);
 
         if (!Array.isArray(streams))
-            return [O("Parser movie tidak menghasilkan daftar stream")];
+            return [O("Film ditemukan, tetapi link stream tidak tersedia")];
 
         const valid = streams.filter(x =>
             x && typeof x.url === "string" &&
@@ -727,21 +725,21 @@ async function KIT_MOVIE(raw) {
 
         return valid.length
             ? valid
-            : [O("Halaman movie ditemukan, tetapi stream valid belum tersedia")];
+            : [O("Film ditemukan, tetapi link stream tidak tersedia")];
 
     } catch (err) {
-        return [O("Movie gagal diproses: " + err.message)];
+        return [O("Pencarian gagal: " + err.message)];
     }
 }
 
 async function X(id, type, season, episode) {
     if (String(type) === "movie") {
         if (!/^kitsu:/i.test(String(id)))
-            return [O("ID tidak didukung: Kuro membutuhkan ID Kitsu")];
+            return [O("ID Kitsu tidak valid")];
         return await KIT_MOVIE(id);
     }
     if (!/^kitsu:/i.test(String(id))) {
-        return [O("ID tidak didukung: Kuro membutuhkan ID Kitsu")];
+        return [O("ID Kitsu tidak valid")];
     }
     return await KIT(id, episode);
 }

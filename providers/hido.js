@@ -408,12 +408,12 @@ async function KIT_SEARCH(titles) {
     const pick = KIT_PICK(results, titles, requestState);
     return { results, pick, ambig: requestState.ambig, showCache };
 }
-function KIT_DEBUG(results, titles) {
+function KIT_DEBUG(results, titles, movie = false) {
     const title = titles[0] || "judul dari Kitsu";
     const candidates = results.slice(0, 3).map(item => item.title).filter(Boolean);
     if (!results.length)
-        return "Anime tidak ditemukan di Hidori: " + title;
-    return "Judul belum cocok di Hidori: " + title
+        return (movie ? "Film" : "Anime") + " tidak ada di situs: " + title;
+    return "Judul belum cocok: " + title
         + (candidates.length ? " | Kandidat pencarian: " + candidates.join(" / ") : "");
 }
 // Ambil daftar "Judul:" (judul alternatif, termasuk Inggris) dari halaman anime Kuronime.
@@ -562,7 +562,7 @@ async function KIT(raw, epParam) {
         const mm = String(raw).match(/^kitsu:(\d+)(?::(\d+))?/i);
         const ep = mm[2] ? Number(mm[2]) : (epParam == null ? null : Number(epParam));
         if (!ep)
-            return [r("Nomor episode tidak terbaca dari ID Kitsu")];
+            return [r("Nomor episode tidak valid")];
         const titles = await KIT_TITLES(mm[1]);
         const search = await KIT_SEARCH(titles);
         const res = search.results;
@@ -572,7 +572,7 @@ async function KIT(raw, epParam) {
         if (!pick) {
             const verified = await KIT_VERIFY(res, titles, search.showCache);
             if (verified && verified.ambiguous)
-                return [r("Ada beberapa judul yang cocok setelah pemeriksaan: " + verified.ambiguous.map(x => x.title).join(" / "))];
+                return [r("Ada beberapa judul yang cocok: " + verified.ambiguous.map(x => x.title).join(" / "))];
             pick = verified && verified.item;
         }
         if (!pick)
@@ -584,8 +584,8 @@ async function KIT(raw, epParam) {
             const direct = await KIT_DIRECT_EPISODE(pick, titles, ep);
             if (!direct) {
                 if (!eps.length)
-                    return [r("Anime ditemukan, tetapi daftar episode belum tersedia di Hidori: " + pick.title)];
-                return [r("Episode " + ep + " belum tersedia di " + pick.title + " (tersedia " + eps.length + " episode)")];
+                    return [r("Daftar episode belum tersedia: " + pick.title)];
+                return [r("Episode " + ep + " belum tersedia: " + pick.title + " (tersedia " + eps.length + " episode)")];
             }
             const directStreams = await $(direct.url);
             return directStreams.length ? directStreams : [r("Episode ditemukan, tetapi link stream tidak tersedia")];
@@ -601,14 +601,14 @@ async function KIT(raw, epParam) {
 async function KIT_MOVIE(raw) {
     try {
         const mm = String(raw).match(/^kitsu:(\d+)/i);
-        if (!mm) return [r("ID Kitsu movie tidak valid")];
+        if (!mm) return [r("ID Kitsu tidak valid")];
 
         const kitId = mm[1];
         const data = JSON.parse(await s("https://kitsu.io/api/edge/anime/" + kitId)).data || {};
         const at = data.attributes || {};
 
         if (String(at.subtype || "").toLowerCase() !== "movie")
-            return [r("ID Kitsu tersebut bukan anime movie")];
+            return [r("ID Kitsu bukan film")];
 
         const names = at.titles || {};
         const titles = KIT_OVERRIDE[kitId] ? [KIT_OVERRIDE[kitId]] :
@@ -616,24 +616,24 @@ async function KIT_MOVIE(raw) {
                 .concat(at.abbreviatedTitles || [])
                 .filter(x => x && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(x)))];
 
-        if (!titles.length) return [r("Judul movie Kitsu tidak ditemukan")];
+        if (!titles.length) return [r("Judul film dari Kitsu tidak tersedia")];
 
         const search = await KIT_SEARCH(titles);
         let pick = search.pick;
 
         if (!pick && search.ambig)
-            return [r("Ada beberapa judul movie yang cocok: " +
+            return [r("Ada beberapa judul yang cocok: " +
                 search.ambig.map(x => x.title).join(" / "))];
 
         if (!pick) {
             const verified = await KIT_VERIFY(search.results, titles, search.showCache);
             if (verified && verified.ambiguous)
-                return [r("Ada beberapa halaman movie yang cocok: " +
+                return [r("Ada beberapa judul yang cocok: " +
                     verified.ambiguous.map(x => x.title).join(" / "))];
             pick = verified && verified.item;
         }
 
-        if (!pick) return [r(KIT_DEBUG(search.results, titles))];
+        if (!pick) return [r(KIT_DEBUG(search.results, titles, true))];
 
         let html = search.showCache.get(pick.url);
         if (!html) html = (await g(pick.url)).html;
@@ -652,13 +652,13 @@ async function KIT_MOVIE(raw) {
         }
 
         if (!watchUrl)
-            return [r("Halaman movie ditemukan, tetapi tautan Episode Movie belum ditemukan: " + pick.title)];
+            return [r("Film ditemukan, tetapi link episode tidak tersedia: " + pick.title)];
 
         const streams = await $(watchUrl, true);
         return streams.length ? streams :
-            [r("Halaman movie ditemukan, tetapi stream Server 1 tidak tersedia")];
+            [r("Film ditemukan, tetapi link stream tidak tersedia")];
     } catch (e) {
-        return [r("Pencarian movie gagal: " + e.message)];
+        return [r("Pencarian gagal: " + e.message)];
     }
 }
 
@@ -667,7 +667,7 @@ async function _(id, type, season, episode) {
         return await KIT_MOVIE(id);
     }
     if (!/^kitsu:/i.test(String(id))) {
-        return [r("ID tidak didukung: Hido membutuhkan ID Kitsu")];
+        return [r("ID Kitsu tidak valid")];
     }
     return await KIT(id, episode);
 }
