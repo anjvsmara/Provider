@@ -1,0 +1,25 @@
+{
+  "name": "Runtime Probe (Test Only)",
+  "version": "1.0.0",
+  "scrapers": [
+    {
+      "id": "RuntimeProbe",
+      "name": "Runtime Probe",
+      "description": "Synthetic WebCrypto compatibility test; public sample only",
+      "version": "1.0.0",
+      "author": "anjvsmara",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "probe.js",
+      "enabled": true,
+      "contentLanguage": [
+        "id"
+      ],
+      "formats": [
+        "mp4"
+      ]
+    }
+  ]
+}
