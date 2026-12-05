@@ -1,18 +1,25 @@
 {
   "name": "Anime",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "scrapers": [
     {
       "id": "Kuro",
       "name": "Kuro",
       "description": "Streaming",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "anjvsmara",
-      "supportedTypes": ["movie", "tv"],
+      "supportedTypes": [
+        "tv"
+      ],
       "filename": "providers/kuro.js",
       "enabled": true,
-      "contentLanguage": ["id"],
-      "formats": ["m3u8", "mp4"]
+      "contentLanguage": [
+        "id"
+      ],
+      "formats": [
+        "mp4"
+      ],
+      "hasSettings": true
     },
     {
       "id": "Same",
@@ -20,11 +27,19 @@
       "description": "Streaming",
       "version": "1.0.0",
       "author": "anjvsmara",
-      "supportedTypes": ["movie", "tv"],
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
       "filename": "providers/same.js",
       "enabled": true,
-      "contentLanguage": ["id"],
-      "formats": ["m3u8", "mp4"]
+      "contentLanguage": [
+        "id"
+      ],
+      "formats": [
+        "m3u8",
+        "mp4"
+      ]
     },
     {
       "id": "Hido",
@@ -32,11 +47,19 @@
       "description": "Streaming",
       "version": "1.0.0",
       "author": "anjvsmara",
-      "supportedTypes": ["movie", "tv"],
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
       "filename": "providers/hido.js",
       "enabled": true,
-      "contentLanguage": ["id"],
-      "formats": ["m3u8", "mp4"]
+      "contentLanguage": [
+        "id"
+      ],
+      "formats": [
+        "m3u8",
+        "mp4"
+      ]
     }
   ]
 }

@@ -76,7 +76,7 @@ function S(t, e, r) {
     }
     return null;
 }
-function O(t) { return { name: t.slice(0, 400), title: "DEBUG", url: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", quality: "360p" }; }
+function O(t) { console.log("[Kuro Experimental] "+String(t).slice(0,400)); return null; }
 const x = ["240p", "360p", "480p"], v = ["720p", "1080p"];
 function k(t) { const e = new Set, n = t.filter(t => !e.has(t.url) && (e.add(t.url), !0)); return n.some(t => v.indexOf(t.quality) >= 0) ? n.filter(t => x.indexOf(t.quality) < 0) : n; }
 async function N(t, e, r) {
@@ -253,65 +253,41 @@ async function R(t, e, n) {
     return o(await Promise.all(r.map(t => N(t, e))));
 }
 function U(t) { return (String(t || "").match(/^https?:\/\/([^\/]+)/) || [])[1] || "?"; }
-async function $(t) {
-    const n = await m(t, { headers: { Referer: e } }), i = n.match(/var\s+_0xa100d42aa\s*=\s*["']([^"']+)["']/);
-    if (!i)
-        return "halaman episode tidak punya sumber video", k(await R(n, t, new Set));
-    let l;
-    try {
-        const n = await m("https://animeku.org/api/v9/sources", { method: "POST", headers: { "Content-Type": "application/json", Origin: e, Referer: t, Accept: "application/json, text/plain, */*" }, body: JSON.stringify({ id: i[1] }) });
-
-        l = JSON.parse(n);
-
+const EXP_WORKER = "https://kuro-player-test.anjvsmara.workers.dev";
+function onSettings() {
+    return [
+      {type:"info",label:"Only use for media you have permission to integrate. This dedicated Worker token is stored in app settings; the current UI may show it as plain text."},
+      {type:"text",key:"workerToken",label:"Dedicated Worker token",isPassword:true,description:"Use only the scoped PROBE_TOKEN; never a Cloudflare account token."}
+    ];
+}
+function EXP_TOKEN() {
+    const cfg=typeof SCRAPER_SETTINGS==="object"&&SCRAPER_SETTINGS?SCRAPER_SETTINGS:{};
+    return typeof cfg.workerToken==="string"?cfg.workerToken.trim():"";
+}
+async function $(episodeUrl) {
+    const prefix="https://kuronime.sbs";
+    if(typeof episodeUrl!=="string"||!episodeUrl.startsWith(prefix+"/"))throw Error("URL episode tidak valid");
+    const path=episodeUrl.slice(prefix.length);
+    const hit=path.match(/^\/([a-z0-9]+(?:-[a-z0-9]+)*)-episode-(\d+(?:\.\d+)?)-subtitle-indonesia$/);
+    if(!hit)throw Error("Format episode belum didukung");
+    const token=EXP_TOKEN();
+    if(token.length<24)throw Error("Token Worker belum diatur");
+    const response=await fetch(EXP_WORKER+"/resolve",{method:"POST",redirect:"manual",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({path})});
+    if(response.status===401)throw Error("Token Worker ditolak");
+    if(response.status===403||response.status===428)throw Error("Akses episode tidak diizinkan atau perlu verifikasi");
+    if(response.status!==200)throw Error("Worker gagal (HTTP "+response.status+")");
+    const data=JSON.parse(await response.text());
+    if(data.result!=="EMBED_URL_OK")return [];
+    if(data.animeSlug!==hit[1]||data.episodeSlug!==path.slice(1)||Number(data.episode)!==Number(hit[2]))throw Error("Identitas episode tidak cocok");
+    if(!Array.isArray(data.embeds))return [];
+    const streams=[];
+    for(const item of data.embeds) {
+      if(!item||item.host!=="pixeldrain"||!["1080p","720p"].includes(item.quality)||typeof item.embed!=="string")continue;
+      if(!/^https:\/\/pixeldrain\.com\/u\/[a-zA-Z0-9_-]+(?:\?embed)?$/.test(item.embed))continue;
+      const stream=S(item.embed,episodeUrl,item.quality);
+      if(stream)streams.push(stream);
     }
-    catch (e) {
-        return "API sumber gagal: " + e.message, k(await R(n, t, new Set));
-    }
-    const u = l.mirror ? await h(l.mirror) : null;
-
-    u || ("mirror tidak bisa di-decode");
-    const c = function (t) {
-        const e = [];
-        if (!t)
-            return e;
-        if (t.embed)
-            for (const n in t.embed) {
-                const r = t.embed[n];
-                for (const t in r) {
-                    const i = r[t];
-                    i && 0 === i.indexOf("http") && e.push({ url: i, quality: n });
-                }
-            }
-        for (const n of ["filelions", "blog", "raw"]) {
-            const r = t[n];
-            r && 0 === r.indexOf("http") && e.push({ url: r, quality: "Auto" });
-        }
-        return e;
-    }(u);
-    r = c.map(t => U(t.url));
-    const f = c.filter(t => !s(t.url) && function (t) { const e = (t || "").toLowerCase(); return a.some(t => e.indexOf(t) >= 0) || w(t); }(t.url));
-    if (0 === f.length)
-        return c.length > 0 ? "semua host diskip/tidak didukung: " + r.join(",") : u && ("mirror kosong"), k(await R(n, t, new Set));
-    let d = [];
-    const fast = f
-        .filter(e => e.url.indexOf("pixeldrain.com") >= 0 || w(e.url))
-        .map(e => S(e.url, t, e.quality))
-        .filter(Boolean);
-
-    if (fast.length) {
-        d = fast;
-    } else {
-        const mp4 = f.filter(e => e.url.indexOf("mp4upload.com") >= 0);
-        d = o(await Promise.all(
-            mp4.map(e => N(e.url, t, e.quality).catch(() => []))
-        ));
-    }
-    if (0 === d.length) {
-        "host terdaftar tapi gagal di-resolve (kemungkinan mati/diubah): " + f.map(t => U(t.url)).join(",");
-        const e = new Set(f.map(t => t.url));
-        d = await R(n, t, e);
-    }
-    return k(d);
+    return k(streams);
 }
 const q = { 30984: { 17: 50 } }, K = t + "/mapping";
 const KIT_SEA = /(?:\b(\d+)(?:st|nd|rd|th)\s+season\b)|(?:\bseason\s*(\d+)\b)|(?:第\s*(\d+)\s*期)/i;
@@ -752,18 +728,12 @@ async function KIT_MOVIE(raw) {
     }
 }
 
-async function X(id, type, season, episode) {
-    if (String(type) === "movie") {
-        if (!/^kitsu:/i.test(String(id)))
-            return [O("ID Kitsu tidak valid")];
-        return await KIT_MOVIE(id);
-    }
-    if (!/^kitsu:/i.test(String(id))) {
-        return [O("ID Kitsu tidak valid")];
-    }
-    return await KIT(id, episode);
+async function X(id,type,season,episode) {
+    if(String(type)==="movie") {O("Film belum didukung versi eksperimen");return [];}
+    if(!/^kitsu:\d+(?::\d+)?$/i.test(String(id))) {O("ID Kitsu tidak valid");return [];}
+    if(EXP_TOKEN().length<24) {O("Token Worker belum diatur");return [];}
+    const streams=await KIT(id,episode);
+    return Array.isArray(streams)?streams.filter(Boolean):[];
 }
-
-"undefined" != typeof module && module.exports
-    ? (module.exports = { getStreams: X })
-    : (global.getStreams = X);
+if(typeof module!=="undefined"&&module.exports)module.exports={getStreams:X,onSettings};
+else {global.getStreams=X;global.onSettings=onSettings;}
