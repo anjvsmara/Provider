@@ -449,44 +449,80 @@ function KIT_PICK(results, titles) {
     return best ? best.item : null;
 }
 
-const KIT_OVERRIDE = {
-    "11": "Naruto Kecil",
-    "49444": "Bleach: Sennen Kessen-hen Final Part",
-};
+
 const KIT_EPISODE_OFFSET = {
     "45619": 12,
 };
 let KIT_AMBIG = null;
 async function KIT_TITLES(kitId) {
-    if (KIT_OVERRIDE[kitId])
-        return { titles: [KIT_OVERRIDE[kitId]], type: null };
     const at = JSON.parse(await m("https://kitsu.io/api/edge/anime/" + kitId)).data.attributes || {};
     const names = at.titles || {};
-    const cand = [names.en_jp, at.canonicalTitle, names.en].concat(at.abbreviatedTitles || [])
-        .filter(x => x && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(x));
+    const cand = [names.en_jp, at.canonicalTitle, names.en, names.en_us, ...Object.values(names),
+        ...(Array.isArray(at.abbreviatedTitles) ? at.abbreviatedTitles : []),
+        ...(Array.isArray(at.synonyms) ? at.synonyms : []),
+        typeof at.slug === "string" ? at.slug.replace(/-/g," ") : ""]
+        .filter(x => typeof x === "string" && x.trim()).map(x=>x.trim());
     const type = String(at.subtype || at.showType || "").trim().toLowerCase();
-    // Verified supplementary romanized title; preserve original Kitsu metadata.
-    if (String(kitId) === "50987") cand.push("FX Senshi Kurumi-chan");
     return {
-        titles: [...new Set(cand)],
+        titles: cand.filter((x,i)=>cand.findIndex(y=>KURO_META_KEY(y)===KURO_META_KEY(x))===i),
         movieAlias: names.en || names.en_us || null,
         type: type || null
     };
 }
 
+function KURO_META_KEY(value) {
+    return String(value||"").normalize("NFKC").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"");
+}
+function KURO_META_ALIASES(anime) {
+    return [anime.title,anime.english,anime.japanese,...(Array.isArray(anime.synonyms)?anime.synonyms:[])].filter(x=>typeof x==="string").flatMap(x=>x.split(/[,;、，|]+/).concat([x])).map(x=>x.trim()).filter(Boolean);
+}
+function KURO_META_MATCH(anime,titles,expectedType) {
+    if(!anime||typeof anime.title!=="string")return false;
+    if(expectedType && String(anime.type||"").toLowerCase()!==expectedType)return false;
+    const season= titles.map(KIT_SEASON).find(x=>x!=null)??1;
+    const part=titles.map(KIT_PART).find(x=>x!=null)??null;
+    const actualSeason=KIT_SEASON(anime.title);
+    const actualPart=KIT_PART(anime.title);
+    if(actualSeason!=null&&actualSeason!==season || actualPart!=null&&actualPart!==part)return false;
+    const keys=new Set(titles.map(KURO_META_KEY).filter(Boolean));
+    return KURO_META_ALIASES(anime).some(alias=>{
+        if(!keys.has(KURO_META_KEY(alias)))return false;
+        return (actualSeason??KIT_SEASON(alias)??1)===season && (actualPart??KIT_PART(alias)??null)===part;
+    });
+}
+function KURO_META_PAGE(html,item) {
+    const match=String(html).match(/<script\b(?=[^>]*\bdata-page=["']app["'])(?=[^>]*\btype=["']application\/json["'])[^>]*>([\s\S]*?)<\/script>/i);
+    if(!match)return null;
+    const page=JSON.parse(match[1]);
+    if(page.props?.isLocked===true || page.props?.isPreview===true)return null;
+    const anime=page.props?.anime;
+    const slug=String(item.url||"").match(/\/anime\/([^/?#]+)\/?$/i)?.[1];
+    if(!slug||!anime||Array.isArray(anime)||anime.slug!==slug)return null;
+    return anime;
+}
 async function KIT_SEARCH(titles) {
-    const seen = new Set();
-    const queries = [];
-    for (const q of titles.flatMap(x => [x, KIT_QUERY(x)])) {
-        const key = q.toLowerCase().replace(/\s+/g, " ").trim();
-        if (!key || seen.has(key))
-            continue;
-        seen.add(key);
-        queries.push(q);
+    const seen=new Set(),queries=[];
+    const add=q=>{
+        const key=KURO_META_KEY(q);
+        if(key&&!seen.has(key)){seen.add(key);queries.push(q);}
+    };
+    titles.slice(0,6).forEach(q=>{add(q);add(KIT_QUERY(q));});
+    const results=[],urls=new Set();
+    const merge=parts=>{for(const item of [].concat(...parts))if(!urls.has(item.url)){urls.add(item.url);results.push(item);}};
+    merge(await Promise.all(queries.slice(0,6).map(q=>T(q))));
+    if(results.some(item=>titles.some(title=>KURO_META_KEY(item.title)===KURO_META_KEY(title))))return results;
+    const fallback=[];
+    for(const title of titles){
+        const words=title.trim().split(/\s+/).filter(Boolean);
+        if(words.length>=2){
+            const tail=words[words.length-1];
+            if(KURO_META_KEY(tail).length>=6)fallback.push(tail);
+            if(words.length>=3)fallback.push(words.slice(-2).join(" "));
+        }
     }
-    const parts = await Promise.all(queries.slice(0, 4).map(q => T(q)));
-    const seenUrl = new Set();
-    const results = [].concat(...parts).filter(x => !seenUrl.has(x.url) && seenUrl.add(x.url));
+    const start=queries.length;
+    fallback.forEach(add);
+    merge(await Promise.all(queries.slice(start,start+3).map(q=>T(q))));
     return results;
 }
 function KIT_DEBUG(results, titles, movie = false) {
@@ -538,84 +574,30 @@ function KIT_PAGE_TEXT(html) {
     );
 }
 
-async function KIT_VERIFY(results, titles, expectedType, movieAliases) {
-    const entrySeason = KIT_ENTRY_SEASON(titles);
-    const entryPart = titles.map(KIT_PART).find(x => x != null) ?? null;
-
-    const anchors = [...new Set(titles
-        .map(KIT_ANCHOR_KEY)
-        .filter(k => k.length >= (expectedType === "movie" ? 8 : 18)))];
-
-    if (!anchors.length)
-        return null;
-
-    const cands = results.filter(r => {
-        if (expectedType === "movie") return true;
-        const ps = KIT_RESULT_SEASON(r);
-        const part = KIT_PART(r.title);
-        return (ps === entrySeason || ps == null)
-            && (entryPart == null || part == null || part === entryPart);
-    }).slice(0, expectedType === "movie" ? 12 : 8);
-
-    const checked = await Promise.all(cands.map(async r => {
-        try {
-            const html = await m(r.url, { headers: { Referer: e } });
-            KIT_SHOW_CACHE.set(r.url, html);
-
-            const pageType = KIT_PAGE_TYPE(html);
-            ;
-            if (expectedType === "movie") {
-                ;
-            }
-            if (expectedType && pageType !== expectedType)
-                return null;
-
-            const pageKey = KIT_PAGE_TEXT(html);
-            const anchorHits = anchors.filter(k => pageKey.includes(k));
-            if (expectedType === "movie") {
-                ;
-            }
-            if (anchorHits.length) return r;
-
-            if (expectedType === "movie" && movieAliases && movieAliases.length) {
-                const alt = KIT_ALT_TEXT(html);
-                ;
-                ;
-                ;
-                ;
-                ;
-
-                const generic = new Set(["demon", "slayer", "kimetsu", "no", "yaiba", "the", "movie"]);
-
-                for (const alias of movieAliases) {
-                    const words = KIT_BASE(alias).split(" ")
-                        .filter(w => w.length >= 3 && !generic.has(w));
-
-                    for (let i = 0; i < words.length - 1; i++) {
-                        const phrase = KIT_ANCHOR_KEY(words[i] + words[i + 1]);
-                        if (phrase.length >= 10 && alt.includes(phrase))
-                            return r;
-                    }
-                }
-            }
-            return null;
-        }
-        catch (err) {
-            return null;
-        }
+async function KIT_VERIFY(results,titles,expectedType,movieAliases) {
+    const season=titles.map(KIT_SEASON).find(x=>x!=null)??1;
+    const part=titles.map(KIT_PART).find(x=>x!=null)??null;
+    const candidates=results.filter(item=>{
+        const ps=KIT_RESULT_SEASON(item),pp=KIT_PART(item.title);
+        return (ps==null||ps===season)&&(pp==null||pp===part)&&(!item.type||!expectedType||String(item.type).toLowerCase()===expectedType);
+    }).map(item=>{
+        const words=String(item.title).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(x=>x.length>=3);
+        const score=Math.max(0,...titles.map(title=>{const set=new Set(title.toLowerCase().split(/[^\p{L}\p{N}]+/u));return words.filter(x=>set.has(x)).length;}));
+        return {item,score};
+    }).sort((a,b)=>b.score-a.score).slice(0,8);
+    const checked=await Promise.all(candidates.map(async ({item})=>{
+        try{
+            const html=await m(item.url,{headers:{Referer:e}});
+            const anime=KURO_META_PAGE(html,item);
+            if(!KURO_META_MATCH(anime,titles,expectedType))return null;
+            KIT_SHOW_CACHE.set(item.url,html);
+            return item;
+        }catch(_){return null;}
     }));
-
-    const hits = checked.filter(Boolean);
-
-    if (hits.length > 1) {
-        KIT_AMBIG = hits;
-        return null;
-    }
-
-    KIT_AMBIG = null;
-    return hits.length === 1 ? hits[0] : null;
+    const hits=checked.filter(Boolean);
+    KIT_AMBIG=hits.length>1?hits:null;
+    return hits.length===1?hits[0]:null;
 }
-
 async function KIT(raw, epParam) {
     try {
         const mm = String(raw).match(/^kitsu:(\d+)(?::(\d+))?/i);
@@ -626,8 +608,13 @@ async function KIT(raw, epParam) {
         const kit = await KIT_TITLES(mm[1]);
         const titles = kit.titles;
         KIT_SHOW_CACHE = new Map();
-        const res = await KIT_SEARCH(titles);
+        const res = (await KIT_SEARCH(titles)).filter(item=>!kit.type||!item.type||String(item.type).toLowerCase()===kit.type);
         let pick = KIT_PICK(res, titles);
+        // A fuzzy title is only a candidate; verify a structured alias before using it.
+        if(pick&&!titles.some(title=>KURO_META_KEY(title)===KURO_META_KEY(pick.title))) {
+            const exactSeason=titles.some(title=>KIT_SEASON(title)!=null&&KIT_SEASON(title)===KIT_RESULT_SEASON(pick)&&KIT_KEY(KIT_BASE(title))===KIT_KEY(KIT_BASE(pick.title))&&KIT_PART(title)===KIT_PART(pick.title));
+            if(!exactSeason)pick=null;
+        }
         if (!pick) {
             KIT_AMBIG = null;
             pick = await KIT_VERIFY(res, titles, kit.type);
