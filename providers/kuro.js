@@ -189,17 +189,31 @@ async function PR(t) {
     const s = new Set;
     return r.filter(t => !s.has(t.url) && (s.add(t.url), !0));
 }
+
+function KURO_EP_LINK(href, base=e) {
+    try {
+        const url = new URL(href, base);
+        if (url.origin !== new URL(e).origin) return null;
+        const path = url.pathname.replace(/\/+$/, "");
+        const match = path.match(/^\/(?:nonton-)?(.+)-episode-(\d+(?:\.\d+)?)(?:-subtitle-indonesia)?$/i);
+        if (!match || match[1].includes("/")) return null;
+        return {slug: match[1], episodeNum: Number(match[2]), url: url.href};
+    } catch (_) { return null; }
+}
+function KURO_EP_LIST(html, showUrl) {
+    const slug = new URL(showUrl, e).pathname.replace(/\/+$/, "").split("/").pop();
+    const seen = new Set();
+    return A(html).flatMap(anchor => {
+        const hit = KURO_EP_LINK(f(anchor.tag, "href"), showUrl);
+        if (!hit || HOME_SLUG(hit.slug) !== HOME_SLUG(slug) || seen.has(hit.url)) return [];
+        seen.add(hit.url);
+        return [{title: c(anchor.inner) || f(anchor.tag,"title") || hit.slug, episodeNum: hit.episodeNum, url: hit.url}];
+    });
+}
+
 async function _(t) {
-    const n = KIT_SHOW_CACHE.get(t) || await m(t, { headers: { Referer: e } }), r = n.search(/class="[^"]*bixbox[^"]*bxcl/), i = r >= 0 ? n.slice(r) : n, a = [], s = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
-    let o;
-    for (; null !== (o = s.exec(i));) {
-        const t = A(o[1]).find(t => (f(t.tag, "href") || "").indexOf("/nonton-") >= 0);
-        if (!t)
-            continue;
-        const e = f(t.tag, "href"), n = c(t.inner), r = n.match(/Episode\s+(\d+(?:\.\d+)?)/i);
-        a.push({ title: n, episodeNum: r ? parseFloat(r[1]) : null, url: e.trim() });
-    }
-    return a;
+    const n = KIT_SHOW_CACHE.get(t) || await m(t, { headers: { Referer: e } });
+    return KURO_EP_LIST(n,t);
 }
 
 function HOME_SLUG(t) {
@@ -214,14 +228,12 @@ async function HOME_EPISODE(titles, episode) {
         for (const a of A(html)) {
             const href = f(a.tag, "href");
             if (!href) continue;
-            const path = href.split("?")[0].split("#")[0];
-            const match = path.match(/\/nonton-(.+)-episode-(\d+(?:\.\d+)?)(?:\/|$)/i);
-            if (!match || Number(match[2]) !== Number(episode)) continue;
-            if (!wanted.has(HOME_SLUG(match[1]))) continue;
+            const hit = KURO_EP_LINK(href,e);
+            if (!hit || hit.episodeNum !== Number(episode) || !wanted.has(HOME_SLUG(hit.slug))) continue;
             return {
-                title: c(a.inner) || f(a.tag, "title") || match[1],
-                episodeNum: Number(match[2]),
-                url: new URL(href, e).href
+                title: c(a.inner) || f(a.tag, "title") || hit.slug,
+                episodeNum: hit.episodeNum,
+                url: hit.url
             };
         }
     } catch (err) {}
