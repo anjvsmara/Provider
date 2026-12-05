@@ -24,7 +24,7 @@ catch (t) {
     return "";
 } }
 
-function r(t) { return { name: t.slice(0, 400), title: "DEBUG", url: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", quality: "360p" }; }
+function r(t) { console.log("[Hido] " + String(t).slice(0, 400)); return null; }
 
 async function s(e, n) { const i = n || {}, r = "undefined" != typeof AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(1e4) : void 0, s = await fetch(e, { ...i, signal: r, headers: { "User-Agent": t, ...i.headers || {} } }); if (s.status >= 400)
     throw new Error(`HTTP ${s.status} for ${e}`); return s.text(); }
@@ -169,7 +169,7 @@ async function S(t, showCache) { const e = (showCache && showCache.get(t)) || (a
 function x(t) { const e = (t || "").toLowerCase().trim(); if (!e.startsWith("http") || function (t) { const e = (t || "").toLowerCase(); return n.some(t => e.indexOf(t) >= 0); }(e))
     return !1; return !!(e.includes("hidoristream") || e.includes("ayokunjungi") || e.includes("storagehidori") || e.includes("stotagehidori") || e.includes("storeghido") || e.includes("createmyakun123")) && (!(/\/stream\/?$/i.test(e) || /\/files\/?$/i.test(e) || /\/media\/?$/i.test(e) || /\/stream-vid\/?$/i.test(e)) && (e.includes(".m3u8") || e.includes(".mp4") || /\/stream\/[a-z0-9_-]+/i.test(e) || /\/stream-vid\/[a-z0-9_-]+/i.test(e) || /\/files\/[a-z0-9_-]+/i.test(e) || /\/media\/[a-z0-9_-]+/i.test(e))); }
 
-function k(e, n, i, movieMode) { if (!x(e) || !(e.toLowerCase().includes("storeghido") || (movieMode && e.toLowerCase().includes("ayokunjungi"))))
+function k(e, n, i, movieMode) { if (!x(e) || !e.toLowerCase().includes("storeghido"))
     return null; const r = n || function (t) { const e = (t || "").match(/(?:_|\/|\.|\b)(2160|1440|1080|720|480|360|240)(?:p|_|\/|\.|\b)/i); return e ? e[1] + "p" : "Auto"; }(e), s = function (t) { const e = (t || "").toLowerCase(); return e.includes("ayokunjungi") ? "Hidori (Server 1)" : e.includes("storeghido") || e.includes("stotagehidori") || e.includes("storagehidori") ? "Hidori (Server 2)" : "Hidori Direct"; }(e); return { name: s, title: `${s} (${r})`, url: e, quality: r, headers: { Referer: i, "User-Agent": t } }; }
 
 async function $(t, movieMode) { const { html: e, url: n } = await g(t), r = []; let s = e; const o = /<option[^>]+value=["']([A-Za-z0-9+/=]{20,})["']/gi; let u; for (; null !== (u = o.exec(e));) {
@@ -209,7 +209,10 @@ async function $(t, movieMode) { const { html: e, url: n } = await g(t), r = [];
     }
     else
         S.set(e, t);
-} return Array.from(S.values()); }
+} return Array.from(S.values()).sort((a, b) => {
+    const rank = q => q === "1080p" ? 10000 : (parseInt(q, 10) || 0);
+    return rank(b.quality) - rank(a.quality);
+}); }
 
 const KIT_SEA = /(?:\b(\d+)(?:st|nd|rd|th)\s+season\b)|(?:\bseason\s*(\d+)\b)|(?:第\s*(\d+)\s*期)/i;
 function KIT_SEASON(t) {
@@ -352,6 +355,7 @@ async function KIT_TITLES(kitId) {
     const names = at.titles || {};
     const cand = [names.en_jp, at.canonicalTitle, names.en].concat(at.abbreviatedTitles || [])
         .filter(x => x && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(x));
+    if (String(kitId) === "50987") cand.push("FX Senshi Kurumi-chan");
     return [...new Set(cand)];
 }
 function KIT_SHORT_QUERY(title) {
@@ -664,12 +668,15 @@ async function KIT_MOVIE(raw) {
 
 async function _(id, type, season, episode) {
     if (String(type) === "movie") {
-        return await KIT_MOVIE(id);
+        const streams = await KIT_MOVIE(id);
+        return Array.isArray(streams) ? streams.filter(Boolean) : [];
     }
     if (!/^kitsu:/i.test(String(id))) {
-        return [r("ID Kitsu tidak valid")];
+        r("ID Kitsu tidak valid");
+        return [];
     }
-    return await KIT(id, episode);
+    const streams = await KIT(id, episode);
+    return Array.isArray(streams) ? streams.filter(Boolean) : [];
 }
 
 "undefined" != typeof module && module.exports

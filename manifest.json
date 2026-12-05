@@ -1,6 +1,6 @@
 {
   "name": "Anime",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "scrapers": [
     {
       "id": "Kuro",
@@ -45,7 +45,7 @@
       "id": "Hido",
       "name": "Hido",
       "description": "Streaming",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "author": "anjvsmara",
       "supportedTypes": [
         "movie",
