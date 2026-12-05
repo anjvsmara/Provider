@@ -1,0 +1,25 @@
+{
+  "name": "Kuro Experimental",
+  "version": "0.1.0",
+  "scrapers": [
+    {
+      "id": "KuroExperimental",
+      "name": "Kuro Experimental",
+      "description": "Authorized TV media only; Pixeldrain; dedicated Worker token required",
+      "version": "0.1.0",
+      "author": "anjvsmara",
+      "supportedTypes": [
+        "tv"
+      ],
+      "filename": "kuro.js",
+      "enabled": true,
+      "hasSettings": true,
+      "contentLanguage": [
+        "id"
+      ],
+      "formats": [
+        "mp4"
+      ]
+    }
+  ]
+}
