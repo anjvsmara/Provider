@@ -491,6 +491,39 @@ async function KIT_TITLES(kitId) {
         type: type || null
     };
 }
+
+// Catalog fallback for the redesigned site. Match only exact metadata aliases.
+async function KIT_CATALOG_SEARCH(titles) {
+    const wanted = new Set(titles.map(HOME_SLUG).filter(Boolean));
+    const letters = [...new Set([...wanted].map(x => /^\d/.test(x) ? "0-9" : x[0]).filter(x => /^(?:[a-z]|0-9)$/.test(x)))].slice(0, 4);
+    const found = new Map();
+    for (const letter of letters) {
+        const base = "/az-list/" + letter;
+        for (let page = 1; page <= 12; page++) {
+            const path = base + (page === 1 ? "" : "/page/" + page);
+            const html = await m(e + path, {headers:{Referer:e}});
+            const anchors = A(html);
+            for (const item of anchors) {
+                const raw = f(item.tag,"href") || "";
+                const relative = raw.startsWith(e + "/") ? raw.slice(e.length) : raw;
+                if (!/^\/anime\/[a-z0-9%-]+\/?$/i.test(relative)) continue;
+                const heading = (item.inner.match(/<h[234]\b[^>]*>([\s\S]*?)<\/h[234]>/i) || [])[1];
+                const img = (item.inner.match(/<img\b[^>]*>/i) || [""])[0];
+                const labels = [heading && c(heading), f(item.tag,"title"), f(img,"alt"), c(item.inner)].filter(Boolean);
+                const title = labels.find(x => wanted.has(HOME_SLUG(x)));
+                if (title) found.set(e + relative.replace(/\/$/, ""), {title, url:e + relative.replace(/\/$/, "")});
+            }
+            if (found.size) break;
+            const next = base + "/page/" + (page + 1);
+            if (!anchors.some(a => {
+                const raw = f(a.tag,"href") || "";
+                return raw.replace(/\/$/, "") === next || raw.replace(/\/$/, "") === e + next;
+            })) break;
+        }
+    }
+    return [...found.values()];
+}
+
 async function KIT_SEARCH(titles) {
     const seen = new Set();
     const queries = [];
@@ -503,7 +536,9 @@ async function KIT_SEARCH(titles) {
     }
     const parts = await Promise.all(queries.slice(0, 4).map(q => T(q)));
     const seenUrl = new Set();
-    return [].concat(...parts).filter(x => !seenUrl.has(x.url) && seenUrl.add(x.url));
+    const results = [].concat(...parts).filter(x => !seenUrl.has(x.url) && seenUrl.add(x.url));
+    if (results.length) return results;
+    return KIT_CATALOG_SEARCH(titles);
 }
 function KIT_DEBUG(results, titles, movie = false) {
     const title = titles[0] || "judul dari Kitsu";
