@@ -74,12 +74,19 @@ async function b(t) {
         const listStart = html.search(/class=["'][^"']*\blistupd\b[^"']*["']/i);
         const fallbackStart = html.search(/class=["'][^"']*(?:postbody|result|main-content)[^"']*["']/i);
         const start = listStart >= 0 ? listStart : fallbackStart;
-        let area = html;
-        if (start >= 0) {
-            const tail = html.slice(start);
-            const stop = tail.search(/class=["'][^"']*(?:sidebar|widgets)[^"']*["']/i);
-            area = stop > 0 ? tail.slice(0, stop) : tail.slice(0, 50000);
+        if (start < 0) return [];
+        const open = html.lastIndexOf("<",start);
+        const tail = html.slice(open);
+        const tag = tail.match(/^<([a-z][a-z0-9]*)\b/i);
+        if(!tag)return [];
+        const pattern=new RegExp("<(/?)"+tag[1]+"\\b[^>]*>","gi");
+        let depth=0,close=-1,m;
+        while((m=pattern.exec(tail))){
+            depth+=m[1]?-1:1;
+            if(depth===0){close=pattern.lastIndex;break;}
         }
+        if(close<0)return [];
+        const area=tail.slice(0,close);
 
         const out = [];
         const seen = new Set();
@@ -87,7 +94,9 @@ async function b(t) {
             if (!href || !/(?:\/anime\/|\/series\/)/i.test(href)) return;
             let clean = href;
             if (clean.startsWith("/")) clean = KIT_BASE_URL.replace(/\/$/, "") + clean;
-            if (!/^https?:\/\//i.test(clean) || seen.has(clean)) return;
+            if (!clean.startsWith(KIT_BASE_URL+"/") || !/^\/(?:anime|series)\/[^/?#]+\/?$/i.test(clean.slice(KIT_BASE_URL.length))) return;
+            clean=clean.replace(/\/+$/,"")+"/";
+            if(seen.has(clean))return;
 
             let name = u(title || "");
             if (!name) {
@@ -140,7 +149,7 @@ async function b(t) {
 
 async function w(t) {
  const q=String(t||"").replace(/×/g,"x").replace(/\(\s*\d{4}\s*\)/g," ").replace(/[:.~!?'"’‘“”`\-–—]/g," ").replace(/\s+/g," ").trim();
- if(!q||/[\u3040-\u30ff\u4e00-\u9fff]/.test(q))return [];
+ if(!q)return [];
  // Tidak memperlebar pencarian otomatis dengan tiga kata pertama.
  return b(q);
 }
@@ -263,100 +272,57 @@ function KIT_KEY(x) { return String(x || "").replace(/\s+/g, ""); }
 // Pencocokan judul dua arah: kata entri harus ada di halaman, dan kata halaman harus ada di entri.
 // Ini mencegah "Naruto" cocok dengan "Boruto: Naruto Next Generations" atau "Naruto Shippuden".
 // Judul yang sama persis (abaikan spasi/tanda baca) selalu diterima.
-function KIT_PICK(results, titles, requestState) {
-    const explicitSeason = titles.map(KIT_SEASON).find(x => x != null) ?? null;
-    const trailingSeasons = titles.map(KIT_TRAILING_SEASON).filter(x => x != null);
-    const full = new Map();
-    let best = null;
-
-    requestState.ambig = null;
-    requestState.bestScore = 0;
-
-    for (const item of results) {
-        const pageSeason = KIT_RESULT_SEASON(item);
-        const candidateSeason = pageSeason ?? KIT_TRAILING_SEASON(item.title);
-
-        if (explicitSeason != null &&
-            !(candidateSeason === explicitSeason ||
-              (candidateSeason == null && explicitSeason === 1))) continue;
-
-        if (explicitSeason == null && trailingSeasons.length &&
-            !trailingSeasons.includes(candidateSeason)) continue;
-
-        // Alias Kitsu yang menyebut season secara eksplisit dapat menjadi jangkar.
-        // Kandidat harus memuat alias tersebut pada judul/URL dan season-nya cocok.
-        const anchors = explicitSeason == null ? [] : titles
-            .filter(title => KIT_SEASON(title) === explicitSeason)
-            .map(KIT_ANCHOR_KEY)
-            .filter(Boolean);
-        const candidateKey = KIT_ANCHOR_KEY(
-            String(item.title || "") + " " + String(item.url || "").replace(/[-_]+/g, " ")
-        );
-        if (anchors.some(key => candidateKey.includes(key))) {
-            full.set(item.url, item);
-            if (!best || best.score < 1)
-                best = { item, score: 1 };
-            continue;
-        }
-
-        const bases = titles.map(title => {
-            const trailing = KIT_TRAILING_SEASON(title);
-            const confirmed = trailing != null && trailing === candidateSeason
-                ? trailing : null;
-            return KIT_BASE(title, confirmed);
-        }).filter(Boolean);
-
-        const pageBase = KIT_BASE(item.title, candidateSeason);
-        if (!pageBase) continue;
-
-        const pageKey = KIT_KEY(pageBase);
-        const pageWords = [...new Set(pageBase.split(" ").filter(Boolean))];
-        const pageSet = new Set(pageWords);
-
-        for (const base of bases) {
-            const baseKey = KIT_KEY(base);
-            const baseWords = [...new Set(base.split(" ").filter(Boolean))];
-            let score = 0;
-
-            if (baseKey === pageKey) {
-                score = 1;
-            } else {
-                if (baseWords.length < 2 || pageWords.length < 2) continue;
-                const baseSet = new Set(baseWords);
-                const a = baseWords.filter(w => pageSet.has(w)).length / baseWords.length;
-                const b = pageWords.filter(w => baseSet.has(w)).length / pageWords.length;
-                if (a < 0.9 || b < 0.9) continue;
-                score = Math.min(a, b);
-            }
-
-            if (score === 1 && !full.has(item.url))
-                full.set(item.url, item);
-            if (!best || score > best.score)
-                best = { item, score };
-        }
-    }
-
-    if (full.size > 1) {
-        requestState.ambig = [...full.values()];
-        return null;
-    }
-
-    if (best) requestState.bestScore = best.score;
-    return best && best.score >= 0.9 ? best.item : null;
+function KIT_TITLE_KEY(value) {
+    return u(String(value || "")).normalize("NFKC").normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+        .toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"");
 }
-
-const KIT_OVERRIDE = {
-    "11": "Naruto Kecil",
-};
-async function KIT_TITLES(kitId) {
-    if (KIT_OVERRIDE[kitId])
-        return [KIT_OVERRIDE[kitId]];
-    const at = JSON.parse(await s("https://kitsu.io/api/edge/anime/" + kitId)).data.attributes || {};
+function KIT_QUALIFIERS(value) {
+    const text = u(String(value || "")).normalize("NFKC").replace(/[-_]+/g," ").trim();
+    const season = /\bfinal\s+season\b/i.test(text) ? "final" : KIT_SEASON(text);
+    const trailing = text.match(/^(.+\p{L})\s+(\d{1,2})$/u);
+    const part = text.match(/\b(?:part|cour)\s*(\d+)\b/i);
+    return {season:season ?? (trailing ? Number(trailing[2]) : null),part:part ? Number(part[1]) : null};
+}
+function KIT_SIGNATURE(value) {
+    const q=KIT_QUALIFIERS(value);
+    let text=u(String(value||"")).normalize("NFKC").replace(/[-_]+/g," ");
+    if(q.season!==null)text=text.replace(/\b(?:the\s+)?final\s+season\b|\b\d+(?:st|nd|rd|th)\s+season\b|\bseason\s*\d+\b|第\s*\d+\s*期/gi," ").replace(/\s+(?:II|III|IV|V|\d{1,2})\s*$/i," ");
+    text=text.replace(/\b(?:part|cour)\s*\d+\b/gi," ").replace(/\(\s*\d{4}\s*\)/g," ");
+    return {key:KIT_TITLE_KEY(text),season:q.season,part:q.part};
+}
+function KIT_IDENTITY(candidate,titles,primary) {
+    const want=titles.map(KIT_SIGNATURE).filter(x=>x.key);
+    const reqSeason=want.find(x=>x.season!==null)?.season ?? 1;
+    const reqPart=want.find(x=>x.part!==null)?.part ?? null;
+    const actual=KIT_SIGNATURE(primary || candidate);
+    const alias=KIT_SIGNATURE(candidate);
+    if(!alias.key || (actual.season??alias.season??1)!==reqSeason || (actual.part??alias.part??null)!==reqPart)return false;
+    if(actual.season!==null && alias.season!==null && actual.season!==alias.season)return false;
+    if(actual.part!==null && alias.part!==null && actual.part!==alias.part)return false;
+    return want.some(x=>x.key===alias.key && (x.season===null || x.season===reqSeason) && (x.part===null || x.part===reqPart));
+}
+function KIT_PICK(results,titles,requestState) {
+    const exact=results.filter(item=>KIT_IDENTITY(item.title,titles,item.title));
+    requestState.ambig=exact.length>1?exact:null;
+    requestState.bestScore=exact.length===1?1:0;
+    return exact.length===1?exact[0]:null;
+}
+function KIT_METADATA_TITLES(at) {
     const names = at.titles || {};
-    const cand = [names.en_jp, at.canonicalTitle, names.en].concat(at.abbreviatedTitles || [])
-        .filter(x => x && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(x));
-    if (String(kitId) === "50987") cand.push("FX Senshi Kurumi-chan");
-    return [...new Set(cand)];
+    const values = [names.en_jp, at.canonicalTitle, names.en, names.en_us, ...Object.values(names),
+        ...(Array.isArray(at.abbreviatedTitles) ? at.abbreviatedTitles : []),
+        ...(Array.isArray(at.synonyms) ? at.synonyms : []),
+        typeof at.slug === "string" ? at.slug.replace(/[-_]+/g," ") : ""];
+    const seen = new Set();
+    return values.filter(x => typeof x === "string" && x.trim()).map(x => x.trim()).filter(x => {
+        const key = KIT_TITLE_KEY(x);
+        if (!key || seen.has(key)) return false;
+        seen.add(key); return true;
+    });
+}
+async function KIT_TITLES(kitId) {
+    const at = JSON.parse(await s("https://kitsu.io/api/edge/anime/" + kitId)).data.attributes || {};
+    return KIT_METADATA_TITLES(at);
 }
 function KIT_SHORT_QUERY(title) {
     const raw = String(title || "").trim();
@@ -375,42 +341,27 @@ function KIT_SHORT_QUERY(title) {
     return "";
 }
 async function KIT_SEARCH(titles) {
-    const showCache = new Map(), results = [], seenUrl = new Set();
-    const requestState = { ambig: null, bestScore: 0 };
-    const merge = batches => {
-        for (const found of batches) for (const item of found || []) {
-            if (item.url && !seenUrl.has(item.url)) { seenUrl.add(item.url); results.push(item); }
-        }
-    };
-    const runQueries = async queries => {
-        const unique = [], seen = new Set();
-        for (const value of queries) {
-            const q = String(value || "").trim();
-            const key = q.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-            if (q && key && !seen.has(key)) { seen.add(key); unique.push(q); }
-            if (unique.length >= 4) break;
-        }
-        if (!unique.length) return null;
-        merge(await Promise.all(unique.map(query => w(query))));
-        const pick = KIT_PICK(results, titles, requestState);
-        return requestState.ambig || (pick && requestState.bestScore >= 0.999)
-            ? { results, pick, ambig: requestState.ambig, showCache } : null;
-    };
-    // Cari semua nama Kitsu asli sebelum mencoba query yang diubah.
-    let found = await runQueries(titles.slice(0, 4));
-    if (found) return found;
-    // Query pendek hanya menjadi fallback; tidak menggantikan judul lengkap.
-    const fallback = [];
-    for (const title of titles) {
-        const normalized = KIT_QUERY(title);
-        if (normalized && normalized !== title) fallback.push(normalized);
-        const shortened = KIT_SHORT_QUERY(title);
-        if (shortened) fallback.push(shortened);
+    const showCache=new Map(),results=[],seenUrl=new Set(),seenQuery=new Set();
+    const state={ambig:null,bestScore:0};
+    const full=titles.slice(0,8);
+    const variants=titles.flatMap(title=>{
+        const words=String(title).trim().split(/[\s-]+/).filter(Boolean);
+        return [KIT_QUERY(title),KIT_SHORT_QUERY(title),words.length>=4?words.slice(-3).join(" "):"",words.length>=4?words.slice(0,3).join(" "):""];
+    });
+    const queries=[];
+    for(const q of full.concat(variants)) {
+        const key=KIT_TITLE_KEY(q);
+        if(!key||seenQuery.has(key))continue;
+        seenQuery.add(key);queries.push(q);
+        if(queries.length>=12)break;
     }
-    found = await runQueries(fallback);
-    if (found) return found;
-    const pick = KIT_PICK(results, titles, requestState);
-    return { results, pick, ambig: requestState.ambig, showCache };
+    for(let i=0;i<queries.length;i+=3){
+        const batches=await Promise.all(queries.slice(i,i+3).map(q=>w(q)));
+        for(const batch of batches)for(const item of batch||[])if(item.url&&!seenUrl.has(item.url)){seenUrl.add(item.url);results.push(item);}
+        const pick=KIT_PICK(results,titles,state);
+        if(pick||state.ambig)return {results,pick,ambig:state.ambig,showCache};
+    }
+    return {results,pick:null,ambig:null,showCache};
 }
 function KIT_DEBUG(results, titles, movie = false) {
     const title = titles[0] || "judul dari Kitsu";
@@ -521,45 +472,38 @@ async function KIT_DIRECT_EPISODE(item, titles, ep) {
     }
 }
 
-async function KIT_VERIFY(results, titles, showCache) {
-    const entrySeason = KIT_ENTRY_SEASON(titles);
-    const want = [...new Set(
-        titles.map(t => KIT_KEY(KIT_BASE(t)))
-            .filter(k => k.length >= 8)
-    )];
-
-    if (!want.length) return null;
-
-    const cands = results.filter(r => {
-        const ps = KIT_RESULT_SEASON(r);
-        return entrySeason == null ||
-            ps === entrySeason ||
-            (ps == null && entrySeason === 1);
-    }).slice(0, 8);
-
-    const checked = await Promise.all(cands.map(async r => {
-        try {
-            const html = (await g(r.url)).html;
-            showCache.set(r.url, html);
-
-            const alt = KIT_ALT_TEXT(html);
-            const pageTitle = KIT_PAGE_TITLE(html);
-
-            return want.some(k =>
-                (alt && alt.includes(k)) ||
-                (pageTitle && pageTitle.includes(k))
-            ) ? r : null;
-        } catch (err) {
-            return null;
-        }
+async function KIT_VERIFY(results,titles,showCache) {
+    const wanted=titles.map(KIT_SIGNATURE).filter(x=>x.key);
+    const season=wanted.find(x=>x.season!==null)?.season??1;
+    const part=wanted.find(x=>x.part!==null)?.part??null;
+    const cands=results.filter(item=>{
+        const q=KIT_QUALIFIERS(item.title);
+        return (q.season??1)===season && (q.part??null)===part;
+    }).map(item=>{
+        const words=u(item.title).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(x=>x.length>=3);
+        const score=Math.max(0,...titles.map(title=>{
+            const set=new Set(u(title).toLowerCase().split(/[^\p{L}\p{N}]+/u));
+            return words.filter(x=>set.has(x)).length;
+        }));
+        return {item,score};
+    }).sort((a,b)=>b.score-a.score).slice(0,6);
+    const checked=await Promise.all(cands.map(async ({item})=>{
+        try{
+            const html=(await g(item.url)).html;
+            showCache.set(item.url,html);
+            const clean=String(html).replace(/<script\b[\s\S]*?<\/script>/gi," ").replace(/<style\b[\s\S]*?<\/style>/gi," ");
+            const head=clean.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
+            if(!head)return null;
+            const primary=a(head[1]);
+            const aliases=[primary];
+            const text=a(clean);
+            const alt=text.match(/(?:^|\s)(?:Judul(?:\s+Alternatif)?|Alternative\s+Titles?|Synonyms)\s*:\s*(.+?)(?=\s+(?:Genre|Status|Studio|Tayang|Season|Tipe|Durasi|Released|Updated)\s*:|$)/i);
+            if(alt)aliases.push(...alt[1].slice(0,500).split(/[,;、，|]+/).map(x=>x.trim()));
+            return aliases.some(alias=>KIT_IDENTITY(alias,titles,primary))?{...item,title:primary}:null;
+        }catch(_){return null;}
     }));
-
-    const hits = checked.filter(Boolean);
-
-    if (hits.length > 1)
-        return { ambiguous: hits };
-
-    return hits.length === 1 ? { item: hits[0] } : null;
+    const hits=checked.filter(Boolean);
+    return hits.length>1?{ambiguous:hits}:hits.length===1?{item:hits[0]}:null;
 }
 async function KIT(raw, epParam) {
     try {
@@ -582,7 +526,7 @@ async function KIT(raw, epParam) {
         if (!pick)
             return [r(KIT_DEBUG(res, titles))];
         const eps = await S(pick.url, search.showCache);
-        const hit = eps.find(x => KIT_EPISODE_MATCH(x, titles, ep));
+        const hit = eps.find(x => KIT_EPISODE_MATCH(x, titles.concat([pick.title]), ep));
         if (!hit) {
             // Fallback hanya saat indeks episode normal gagal; judul dan nomor episode wajib cocok.
             const direct = await KIT_DIRECT_EPISODE(pick, titles, ep);
@@ -614,11 +558,7 @@ async function KIT_MOVIE(raw) {
         if (String(at.subtype || "").toLowerCase() !== "movie")
             return [r("ID Kitsu bukan film")];
 
-        const names = at.titles || {};
-        const titles = KIT_OVERRIDE[kitId] ? [KIT_OVERRIDE[kitId]] :
-            [...new Set([names.en_jp, at.canonicalTitle, names.en]
-                .concat(at.abbreviatedTitles || [])
-                .filter(x => x && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(x)))];
+        const titles = KIT_METADATA_TITLES(at);
 
         if (!titles.length) return [r("Judul film dari Kitsu tidak tersedia")];
 
