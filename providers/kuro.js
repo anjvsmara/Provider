@@ -485,6 +485,8 @@ async function KIT_TITLES(kitId) {
     const cand = [names.en_jp, at.canonicalTitle, names.en].concat(at.abbreviatedTitles || [])
         .filter(x => x && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(x));
     const type = String(at.subtype || at.showType || "").trim().toLowerCase();
+    // Verified supplementary romanized title; preserve original Kitsu metadata.
+    if (String(kitId) === "50987") cand.push("FX Senshi Kurumi-chan");
     return {
         titles: [...new Set(cand)],
         movieAlias: names.en || names.en_us || null,
