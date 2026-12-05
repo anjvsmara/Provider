@@ -60,6 +60,12 @@ async function fetchText(url, options) {
 
 async function verifyPlayable(url, referer) {
     const started = Date.now();
+    // Reject observed non-media origins, not media paths or signed URLs.
+    if (/^https?:\/\/(?:www\.)?filedon\.co\/?$/i.test(String(url || "")) ||
+        /^https?:\/\/filedon\.[a-z0-9-]+\.r2\.cloudflarestorage\.com\/?$/i.test(String(url || ""))) {
+        debug("VERIFY SKIP", "non-media origin | " + url);
+        return false;
+    }
     if (/\.(?:rar|zip|7z)(?:$|[?#])/i.test(String(url || ""))) {
         debug("VERIFY SKIP", "archive | " + url);
         return false;
@@ -287,12 +293,20 @@ async function searchShows(query) {
     return shows;
 }
 
-async function searchWithFallback(q) {
+// Share identical searches only within one getStreams execution.
+function cachedSearchShows(query, cache) {
+    if(!cache)return searchShows(query);
+    if(cache.has(query))return cache.get(query);
+    const task=searchShows(query).catch(err=>{cache.delete(query);throw err;});
+    cache.set(query,task);
+    return task;
+}
+async function searchWithFallback(q, cache) {
     const cleaned = cleanQuery(q);
     if (!cleaned || cleaned.toLowerCase() === "sesame" || NON_LATIN_RE.test(cleaned)) return [];
     let results = [];
     try {
-        results = await searchShows(cleaned);
+        results = await cachedSearchShows(cleaned, cache);
     } catch (e) {
         debug("SEARCH QUERY ERROR", cleaned + " | " + (e.message || String(e)));
     }
@@ -303,7 +317,7 @@ async function searchWithFallback(q) {
             const retry = words.slice(0, 3).join(" ");
             debug("SEARCH RETRY", retry);
             try {
-                results = await searchShows(retry);
+                results = await cachedSearchShows(retry, cache);
             } catch (e) {
                 debug("SEARCH RETRY ERROR", retry + " | " + (e.message || String(e)));
             }
@@ -1237,13 +1251,14 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
 
         failureStage = "SAMEHADAKU_SEARCH";
         let results = [];
+        const searchCache = new Map();
         const activeQueries = searchQueries.slice(0, 7);
         const searchBatches = await mapLimit(
             activeQueries,
             3,
             async query => {
                 const started = Date.now();
-                const found = await searchWithFallback(query);
+                const found = await searchWithFallback(query, searchCache);
                 debug("SEARCH DONE", query + " | " + found.length + " results | " + (Date.now() - started) + "ms");
                 return found;
             }
@@ -1305,7 +1320,7 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
                     3,
                     async query => {
                         const started = Date.now();
-                        const found = await searchWithFallback(query);
+                        const found = await searchWithFallback(query, searchCache);
                         debug("RETRY DONE", query + " | " + found.length + " results | " + (Date.now() - started) + "ms");
                         return found;
                     }

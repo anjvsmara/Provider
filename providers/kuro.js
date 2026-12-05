@@ -511,9 +511,11 @@ async function KIT_SEARCH(titles) {
     const merge=parts=>{for(const item of [].concat(...parts))if(!urls.has(item.url)){urls.add(item.url);results.push(item);}};
     merge(await Promise.all(queries.slice(0,6).map(q=>T(q))));
     if(results.some(item=>titles.some(title=>KURO_META_KEY(item.title)===KURO_META_KEY(title))))return results;
-    const fallback=[];
+    const fallback=[], roots=[];
     for(const title of titles){
-        const words=title.trim().split(/\s+/).filter(Boolean);
+        const root=title.replace(/\b(?:the\s+)?final\s+season\b|\b\d+(?:st|nd|rd|th)\s+season\b|\bseason\s*\d+\b|\b(?:part|cour)\s*\d+\b|第\s*\d+\s*期/gi," ").replace(/\s+/g," ").trim();
+        if(root&&KURO_META_KEY(root)!==KURO_META_KEY(title))roots.push(root);
+        const words=root.split(/\s+/).filter(Boolean);
         if(words.length>=2){
             const tail=words[words.length-1];
             if(KURO_META_KEY(tail).length>=6)fallback.push(tail);
@@ -521,8 +523,10 @@ async function KIT_SEARCH(titles) {
         }
     }
     const start=queries.length;
+    roots.forEach(add);
     fallback.forEach(add);
-    merge(await Promise.all(queries.slice(start,start+3).map(q=>T(q))));
+    const useful=queries.slice(start).filter(q=>!/^(?:(?:\d+(?:st|nd|rd|th)?|season|part|cour|final)\s*)+$/i.test(q));
+    merge(await Promise.all(useful.slice(0,3).map(q=>T(q))));
     return results;
 }
 function KIT_DEBUG(results, titles, movie = false) {
