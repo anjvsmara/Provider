@@ -496,6 +496,17 @@ async function KIT_VERIFY(results,titles,showCache) {
             if(!head)return null;
             const primary=a(head[1]);
             const aliases=[primary];
+            // Animestream stores the alternative names in .alter in the main series header.
+            // Restrict the lookup to the header, never recommendations or episode rows.
+            const infoStart=clean.search(/<div\b[^>]*\bclass=["'][^"']*\binfox\b[^"']*["'][^>]*>/i);
+            if(infoStart>=0){
+                const tail=clean.slice(infoStart,infoStart+30000);
+                const limit=tail.search(/<div\b[^>]*\bclass=["'][^"']*\b(?:info-content|synp|epcheck|eplister|listupd)\b[^"']*["'][^>]*>/i);
+                const header=limit>=0?tail.slice(0,limit):"";
+                const re=/<(span|div|p)\b[^>]*\bclass=["'][^"']*\balter\b[^"']*["'][^>]*>([\s\S]*?)<\/\1>/gi;
+                let match;
+                while((match=re.exec(header)))aliases.push(...a(match[2]).split(/[,;、，|]+/).map(x=>x.trim()).filter(Boolean));
+            }
             const text=a(clean);
             const alt=text.match(/(?:^|\s)(?:Judul(?:\s+Alternatif)?|Alternative\s+Titles?|Synonyms)\s*:\s*(.+?)(?=\s+(?:Genre|Status|Studio|Tayang|Season|Tipe|Durasi|Released|Updated)\s*:|$)/i);
             if(alt)aliases.push(...alt[1].slice(0,500).split(/[,;、，|]+/).map(x=>x.trim()));
