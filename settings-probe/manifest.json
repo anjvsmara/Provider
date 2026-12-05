@@ -1,0 +1,26 @@
+{
+  "name": "Kuro Settings Probe (Test Only)",
+  "version": "1.0.0",
+  "scrapers": [
+    {
+      "id": "KuroSettingsProbe",
+      "name": "Kuro Settings Probe",
+      "description": "Test settings and isolated Worker; public video only",
+      "version": "1.0.0",
+      "author": "anjvsmara",
+      "supportedTypes": [
+        "movie",
+        "tv"
+      ],
+      "filename": "probe.js",
+      "enabled": true,
+      "hasSettings": true,
+      "contentLanguage": [
+        "id"
+      ],
+      "formats": [
+        "mp4"
+      ]
+    }
+  ]
+}
