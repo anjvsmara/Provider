@@ -13,12 +13,8 @@ function debug(stage, detail) {
 }
 
 function debugStream(msg) {
-    return {
-        name: String(msg).slice(0, 400),
-        title: "DEBUG",
-        url: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4",
-        quality: "360p"
-    };
+    debug("DEBUG", String(msg).slice(0, 400));
+    return [];
 }
 
 async function mapLimit(items, limit, worker) {
@@ -1389,7 +1385,7 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
                     + (suggestions.length
                         ? " | Kandidat pencarian: " + suggestions.join(" / ")
                         : "")) + context;
-            return [debugStream(message)];
+            return debugStream(message);
         }
 
         candidates = candidates
@@ -1409,7 +1405,7 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
                 if (streams.length) return streams;
             }
             debug("Kitsu result", "Film ditemukan tetapi belum ada stream");
-            return [debugStream("Film ditemukan, tetapi link stream tidak tersedia")];
+            return debugStream("Film ditemukan, tetapi link stream tidak tersedia");
         }
 
         failureStage = "EPISODE_METADATA";
@@ -1459,14 +1455,14 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
             ? "Episode ditemukan, tetapi link stream tidak tersedia"
             : "Episode " + epNum + " belum tersedia: " + info.title;
         debug("Kitsu result", failureMessage);
-        return [debugStream(failureMessage)];
+        return debugStream(failureMessage);
     } catch (err) {
         const detail = err && err.message ? err.message : String(err);
         const message = failureStage === "INITIALIZATION"
             ? detail
             : "Pencarian gagal: " + detail + " [" + failureStage + "]";
         debug("Kitsu getStreams error", message);
-        return [debugStream(message)];
+        return debugStream(message);
     }
 }
 

@@ -24,7 +24,7 @@ catch (t) {
     return "";
 } }
 
-function r(t) { const message=String(t).slice(0,400); console.log("[Hido] "+message); return {name:message,title:"DEBUG",url:"https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4",quality:"360p"}; }
+function r(t) { const message=String(t).slice(0,400); console.log("[Hido] "+message); return null; }
 
 async function s(e, n) { const i = n || {}, r = "undefined" != typeof AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(1e4) : void 0, s = await fetch(e, { ...i, signal: r, headers: { "User-Agent": t, ...i.headers || {} } }); if (s.status >= 400)
     throw new Error(`HTTP ${s.status} for ${e}`); return s.text(); }
@@ -623,7 +623,8 @@ async function _(id, type, season, episode) {
         return Array.isArray(streams) ? streams.filter(Boolean) : [];
     }
     if (!/^kitsu:/i.test(String(id))) {
-        return [r("ID Kitsu tidak valid")];
+        r("ID Kitsu tidak valid");
+        return [];
     }
     const streams = await KIT(id, episode);
     return Array.isArray(streams) ? streams.filter(Boolean) : [];
