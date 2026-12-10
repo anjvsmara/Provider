@@ -1,0 +1,27 @@
+{
+  "name": "Anime Merge (Experimental)",
+  "version": "0.1.0",
+  "scrapers": [
+    {
+      "id": "AnimeMergeExperimental",
+      "name": "Anime Merge",
+      "description": "Experimental combined provider; Kuro requires dedicated scoped Worker token; authorized media only",
+      "version": "0.1.0",
+      "author": "anjvsmara",
+      "supportedTypes": [
+        "tv",
+        "movie"
+      ],
+      "filename": "anime.js",
+      "enabled": true,
+      "hasSettings": true,
+      "contentLanguage": [
+        "id"
+      ],
+      "formats": [
+        "mp4",
+        "m3u8"
+      ]
+    }
+  ]
+}
