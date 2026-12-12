@@ -9,8 +9,8 @@ async function runTests(core, bundle) {
   const a = stream("https://example.com/a.mp4", "720p", { Referer: "https://example.com/" });
   const b = stream("https://example.com/b.mp4", "1080p");
   const factories = [
-    { name: "Kuro", movies: false, make: f => ({ onSettings: () => [{ key: "workerToken" }], getStreams: async () => { started++; const r = await f(meta); if (JSON.parse(await r.text()).data.id !== "123") throw Error("text"); await f("https://example.com/a"); return [a, null, { title: "DEBUG", url: "https://example.com/debug" }]; } }) },
-    { name: "Hido", movies: true, make: f => ({ getStreams: async () => { started++; const r = await f(meta); if ((await r.json()).data.id !== "123") throw Error("json"); await f("https://example.com/a"); return [b, { ...a, headers: { referer: "https://example.com/" } }, { ...a, headers: { Referer: "https://different.example/" } }]; } }) },
+    { name: "Kuro", movies: false, make: f => ({ onSettings: () => [{ key: "workerToken" }], getStreams: async () => { started++; const r = await f(meta); if (JSON.parse(await r.text()).data.id !== "123") throw Error("text"); await f("https://example.com/a"); return [a, { ...a, headers: { referer: "https://example.com/" } }, { ...a, headers: { Referer: "https://different.example/" } }, null, { title: "DEBUG", url: "https://example.com/debug" }]; } }) },
+    { name: "Hido", movies: true, make: f => ({ getStreams: async () => { started++; const r = await f(meta); if ((await r.json()).data.id !== "123") throw Error("json"); await f("https://example.com/a"); return [b, a]; } }) },
     { name: "Same", movies: true, make: f => ({ getStreams: async () => { started++; await f(meta); throw Error("synthetic provider failure"); } }) }
   ];
   const api = make(factories, async url => {
@@ -29,6 +29,30 @@ async function runTests(core, bundle) {
   const movie = await api.getStreams("kitsu:123", "movie", 1, null);
   check(started - before === 2 && movie.every(s => !s.name.startsWith("Kuro |")), "movie skips TV-only engine");
   check(calls === 2, "metadata cache is request-scoped");
+  // Quality policy is restricted to Hido, including movies.
+  const hi = stream("https://example.com/hido-high.mp4", "1080p");
+  const hi2 = stream("https://example.com/hido-high2.mp4", "1080p");
+  const low = stream("https://example.com/hido-low.mp4", "720p");
+  const low2 = stream("https://example.com/hido-low2.mp4", "720p");
+  const sd = stream("https://example.com/hido-sd.mp4", "480p");
+  const auto = stream("https://example.com/hido-auto.mp4", "Auto");
+  const otherStream = stream("https://example.com/same-sd.mp4", "480p");
+  async function qualityCase(items, type) {
+    return make([
+      { name: "Hido", movies: true, make: () => ({ getStreams: async () => items }) },
+      { name: "Same", movies: true, make: () => ({ getStreams: async () => [otherStream] }) }
+    ], async () => { throw Error("unexpected network"); }, logger).getStreams("kitsu:123", type || "tv", 1, 1);
+  }
+  const hidoOnly = result => result.filter(s => s.name.startsWith("Hido |"));
+  let q = await qualityCase([hi, hi2, low, sd, auto]);
+  check(hidoOnly(q).length === 2 && hidoOnly(q).every(s => s.quality === "1080p"), "Hido retains all 1080p and hides lower qualities");
+  check(q.some(s => s.name.startsWith("Same |") && s.quality === "480p"), "Hido quality policy does not affect Same");
+  q = await qualityCase([low, low2, sd, auto]);
+  check(hidoOnly(q).length === 2 && hidoOnly(q).every(s => s.quality === "720p"), "Hido falls back to all 720p");
+  check(hidoOnly(await qualityCase([sd, auto])).length === 0, "Hido hides other qualities without 1080p or 720p");
+  check(hidoOnly(await qualityCase([null, {...hi, url:"invalid"}, {...hi2, title:"DEBUG"}, low])).length === 1 && hidoOnly(await qualityCase([null, {...hi, url:"invalid"}, {...hi2, title:"DEBUG"}, low]))[0].quality === "720p", "Hido invalid and debug 1080p do not suppress 720p");
+  check(hidoOnly(await qualityCase([hi, low], "movie")).every(s => s.quality === "1080p") && hidoOnly(await qualityCase([hi, low], "movie")).length === 1, "Hido movie uses same quality policy");
+  check(tv.filter(s => s.name.startsWith("Kuro |")).length === 2 && tv.filter(s => s.name.startsWith("Kuro |")).every(s => s.quality === "720p"), "Hido quality policy does not affect Kuro");
   // Load the actual full bundle in both runtime export modes using an offline fetch stub.
   const offline = async () => { throw Error("offline test: no network"); };
   const common = { exports: {} };
