@@ -1,12 +1,12 @@
 {
   "name": "Anime Merge",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "scrapers": [
     {
       "id": "AnimeMergeExperimental",
       "name": "Anime Merge",
       "description": "Combined anime provider; Kuro requires dedicated scoped Worker token; authorized media only",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": "anjvsmara",
       "supportedTypes": [
         "tv",
