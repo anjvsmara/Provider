@@ -48,9 +48,16 @@ function createMergedProvider(factories, nativeFetch, logger) {
         logger.log("[Anime Merge] " + name + ": provider failed");
         return;
       }
+      // Validate before choosing a quality, so invalid/debug entries cannot suppress 720p.
+      let candidates = result.value.filter(function (item) {
+        return item && typeof item.url === "string" && /^https?:\/\//i.test(item.url) && !/^DEBUG$/i.test(String(item.title || "")) && !/test-videos\.co\.uk/i.test(item.url);
+      });
+      if (name === "Hido") {
+        const preferred = candidates.some(function (item) { return resolution(item) === 1080; }) ? 1080 : 720;
+        candidates = candidates.filter(function (item) { return resolution(item) === preferred; });
+      }
       let count = 0;
-      result.value.forEach(function (item) {
-        if (!item || typeof item.url !== "string" || !/^https?:\/\//i.test(item.url) || /^DEBUG$/i.test(String(item.title || "")) || /test-videos\.co\.uk/i.test(item.url)) return;
+      candidates.forEach(function (item) {
         const stream = Object.assign({}, item, {
           name: name + " | " + (item.name || item.title || "Stream"),
           title: name + " | " + (item.title || item.name || "Stream")
