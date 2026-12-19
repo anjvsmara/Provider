@@ -1117,7 +1117,7 @@ async function extractStreamsFromEpisode(episodeUrl) {
     return qualityFilteredStreams;
 }
 
-async function streamsFromCourParts(pages, epNum) {
+async function streamsFromCourParts(pages, epNum, attemptedUrl) {
     const ordered = pages.slice().sort((a, b) => partNumber(a.match) - partNumber(b.match));
     let offset = 0;
 
@@ -1130,7 +1130,7 @@ async function streamsFromCourParts(pages, epNum) {
 
         if (idx >= 0 && idx < sorted.length) {
             debug("Cour offset", { part: page.match.title, offset: offset, index: idx + 1 });
-            const streams = await extractStreamsFromEpisode(sorted[idx].url);
+            const streams = sorted[idx].url === attemptedUrl ? [] : await extractStreamsFromEpisode(sorted[idx].url);
             if (streams.length > 0) return streams;
         }
 
@@ -1140,7 +1140,7 @@ async function streamsFromCourParts(pages, epNum) {
     return [];
 }
 
-async function streamsForPage(page, info, seasonNum, epNum) {
+async function streamsForPage(page, info, seasonNum, epNum, attemptedUrl) {
     const match = page.match;
     const episodes = page.episodes;
     const numbered = episodes.filter(e => e.episodeNum !== null);
@@ -1167,6 +1167,7 @@ async function streamsForPage(page, info, seasonNum, epNum) {
     }
 
     if (!target) return { found: false, streams: [] };
+    if (target.url === attemptedUrl) return { found: true, streams: [] };
     return { found: true, streams: await extractStreamsFromEpisode(target.url) };
 }
 
@@ -1204,6 +1205,38 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
             throw new Error("Nomor episode tidak valid");
         }
 
+        // Per-lookup only. The full matcher reuses the primary search and page.
+        const searchCache = new Map();
+        const episodeCache = new Map();
+        async function episodesFor(url) {
+            if (!episodeCache.has(url)) episodeCache.set(url, getEpisodes(url));
+            try { return await episodeCache.get(url); }
+            catch (err) { episodeCache.delete(url); throw err; }
+        }
+        let attemptedUrl = null;
+        const primary = buildSearchQueries(info.title, info.title, [], seasonNum)[0];
+        if (info.subtype === "tv" && seasonNum === 1 && primary &&
+            normalizeTitle(primary) === normalizeTitle(info.title) &&
+            normalizeTitle(primary).length >= 4 &&
+            !info.titles.some(t => /\b(?:part|cour|movie|special|ova|ona)\b/i.test(t))) {
+            failureStage = "PRIMARY_SEARCH";
+            try {
+                const rows = await cachedSearchShows(cleanQuery(primary), searchCache);
+                const hits = findMatches(rows, info.titles, seasonNum, mediaType);
+                const hit = hits.length === 1 ? hits[0] : null;
+                if (hit && hit.key === normalizeTitle(info.title) &&
+                    hit.url === BASE_URL + "/anime/" + slugify(info.title) + "/") {
+                    const episodes = await episodesFor(hit.url);
+                    const exact = episodes.filter(item => item.episodeNum === epNum);
+                    if (exact.length === 1) {
+                        debug("PRIMARY EXACT", "unique title and episode");
+                        attemptedUrl = exact[0].url;
+                        const streams = await extractStreamsFromEpisode(attemptedUrl);
+                        if (streams.length) return streams;
+                    }
+                }
+            } catch (_) { debug("PRIMARY SEARCH", "using full search"); }
+        }
         failureStage = "ANILIST_METADATA";
         const baseTitle = info.title
             .replace(/\b\d+(?:st|nd|rd|th)\s+season\b/gi, " ")
@@ -1251,7 +1284,6 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
 
         failureStage = "SAMEHADAKU_SEARCH";
         let results = [];
-        const searchCache = new Map();
         const activeQueries = searchQueries.slice(0, 7);
         const searchBatches = await mapLimit(
             activeQueries,
@@ -1409,7 +1441,7 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
 
         if (mediaType === "movie") {
             for (const match of candidates) {
-                const episodes = await getEpisodes(match.url);
+                const episodes = await episodesFor(match.url);
                 const epUrl = episodes.length
                     ? (episodes.length >= epNum
                         ? episodes[epNum - 1].url
@@ -1429,7 +1461,7 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
             let episodes;
 
             try {
-                episodes = await getEpisodes(match.url);
+                episodes = await episodesFor(match.url);
             } catch (err) {
                 debug("EPISODE PAGE SKIP", match.title + " | " +
                     match.url + " | " + (err.message || String(err)));
@@ -1448,7 +1480,7 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
 
         failureStage = "STREAM_CHECK";
         if (seasonNum === 1 && pages.length > 1) {
-            const courStreams = await streamsFromCourParts(pages, epNum);
+            const courStreams = await streamsFromCourParts(pages, epNum, attemptedUrl);
             if (courStreams.length) return courStreams;
         }
 
@@ -1459,7 +1491,8 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
                 page,
                 info,
                 seasonNum,
-                epNum
+                epNum,
+                attemptedUrl
             );
 
             if (result.found) foundEpisode = true;

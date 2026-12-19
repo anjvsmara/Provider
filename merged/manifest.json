@@ -1,12 +1,12 @@
 {
   "name": "Anime Merge",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "scrapers": [
     {
       "id": "AnimeMergeExperimental",
       "name": "Anime Merge",
       "description": "Combined anime provider with Kuro, Hido and Same",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "author": "anjvsmara",
       "supportedTypes": [
         "tv",
