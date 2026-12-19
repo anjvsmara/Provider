@@ -242,10 +242,20 @@ async function KURO_EP_RESOLVE_LIST(html,showUrl) {
     const regular=KURO_EP_LIST(html,showUrl);
     if(regular.length)return regular;
     const slug=KIT_STAGE_SLUG(showUrl);
-    if(!slug||slug.length>200)return regular;
+    if(!slug||slug.length>200){
+        console.log("[Kuro Metadata] alias skipped: invalid catalog path");
+        return regular;
+    }
     let anime;
-    try {anime=KURO_META_PAGE(html,{url:showUrl});} catch (_) {return regular;}
-    if(!anime||String(anime.type||"").toLowerCase()!=="tv")return regular;
+    try {anime=KURO_META_PAGE(html,{url:showUrl});} catch (_) {
+        console.log("[Kuro Metadata] alias skipped: invalid detail JSON");
+        return regular;
+    }
+    if(!anime||String(anime.type||"").toLowerCase()!=="tv"){
+        console.log("[Kuro Metadata] alias skipped: detail metadata not verified");
+        return regular;
+    }
+    console.log("[Kuro Metadata] D1 alias lookup: "+slug);
     let timer,alias=null;
     try {
         const request=(async()=>{
@@ -260,7 +270,7 @@ async function KURO_EP_RESOLVE_LIST(html,showUrl) {
         const body=await Promise.race([request,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),1000);})]);
         if(body)alias=KURO_EP_ALIAS_HINT(anime,slug,body);
     } catch (_) {} finally {if(timer!=null)clearTimeout(timer);}
-    if(alias)console.log("[Kuro Metadata] episode alias source=D1");
+    console.log("[Kuro Metadata] episode alias="+(alias?"verified D1":"not verified"));
     return alias?KURO_EP_LIST(html,showUrl,alias):regular;
 }
 async function _(t) {
@@ -506,12 +516,12 @@ let KIT_AMBIG = null;
 const KIT_STAGE_ENDPOINT = "https://anime-resolver-lab-stage.anjvsmara.workers.dev/v1/metadata-match";
 const KIT_STAGE_ALIAS_ENDPOINT = "https://anime-resolver-lab-stage.anjvsmara.workers.dev/v1/catalog-alias";
 function KIT_STAGE_SLUG(url) {
-    try {
-        const u = new URL(url, e);
-        if (u.origin !== new URL(e).origin || u.username || u.password || u.search || u.hash) return null;
-        const m = /^\/anime\/([a-z0-9]+(?:-[a-z0-9]+)*)\/?$/i.exec(u.pathname);
-        return m ? m[1].toLowerCase() : null;
-    } catch (_) { return null; }
+    // Search returns only a relative catalog path or one prefixed by the exact
+    // trusted origin. Avoid optional URL properties in embedded JS runtimes.
+    if(typeof url!=="string")return null;
+    const path=url.startsWith(e+"/")?url.slice(e.length):url;
+    const match=/^\/anime\/([a-z0-9]+(?:-[a-z0-9]+)*)\/?$/i.exec(path);
+    return match?match[1].toLowerCase():null;
 }
 function KIT_STAGE_ELIGIBLE(body, catalogId) {
     if (!body || body.catalogId !== catalogId || body.mode !== "staging-metadata" ||
@@ -899,6 +909,7 @@ async function KIT_MOVIE(raw) {
 }
 
 async function X(id,type,season,episode) {
+    console.log("[Kuro Metadata] candidate v0.1.7");
     if(String(type)==="movie") {O("Film belum didukung versi eksperimen");return [];}
     if(!/^kitsu:\d+(?::\d+)?$/i.test(String(id))) {O("ID Kitsu tidak valid");return [];}
     if(EXP_TOKEN().length<24) {O("Token Worker belum diatur");return [];}

@@ -15,6 +15,15 @@ test("same-origin current candidate URL only",()=>{
   assert.equal(slug("https://other.example/anime/"+name),null);
   assert.equal(slug("/anime/"+name+"?x=1"),null);
   assert.equal(slug("/nonton-other-episode-1"),null);
+  assert.equal(slug("https://kuronime.sbs/anime/one-piece-op"),"one-piece-op");
+  assert.equal(slug("https://kuronime.sbs.evil.invalid/anime/one-piece-op"),null);
+  assert.equal(slug("https://kuronime.sbs@evil.invalid/anime/one-piece-op"),null);
+  assert.equal(slug("https://kuronime.sbs/anime/one-piece-op#foo"),null);
+  const original=global.URL;
+  try{
+    global.URL=class {constructor(){throw Error("URL polyfill unavailable")}};
+    assert.equal(slug("https://kuronime.sbs/anime/one-piece-op"),"one-piece-op");
+  }finally{global.URL=original;}
 });
 test("unsupported or invalid ID keeps original working entrypoint behavior",async()=>{
   assert.deepEqual(await getStreams("bad","tv",1,1),[]);
@@ -127,7 +136,7 @@ test("generic D1 alias checks current metadata; ordinary catalog needs no alias 
 test("alias uses D1 only; unavailable or missing D1 does not guess",async()=>{
   const {KURO_EP_RESOLVE_LIST:resolve}=require("./kuro.js");
   const show="https://kuronime.sbs/anime/one-piece-op";
-  const html='<script data-page="app" type="application/json">'+JSON.stringify({props:{anime:{slug:"one-piece-op",title:"One Piece",type:"TV"}}})+'</script><a href="/one-piece-episode-1180">1180</a>';
+  const html='<script data-page="app" type="application/json">'+JSON.stringify({props:{isPreview:false,anime:{slug:"one-piece-op",title:"One Piece",type:"TV"}}})+'</script><a href="/one-piece-episode-1180">1180</a>';
   const prev=global.fetch;
   try {
     global.fetch=async()=>({status:503});
