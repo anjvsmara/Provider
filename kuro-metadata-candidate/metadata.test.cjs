@@ -84,23 +84,16 @@ test("user-reported Aoashi mismatch: explicit ordinal vs numeric season and spac
   assert.equal(detail({title:good.title,type:"Movie"},titles,"tv"),false);
   assert.equal(needed(good,[good],titles),false);
 });
-test("verified One Piece catalog alias accepts its observed episode-number metadata only",()=>{
-  const {KURO_EP_LIST:list,KURO_EP_METADATA_ALIAS:alias}=require("./kuro.js");
+test("verified alias accepts observed episode-number metadata only",()=>{
+  const {KURO_EP_LIST:list}=require("./kuro.js");
   const show="https://kuronime.sbs/anime/one-piece-op";
-  const app=(over={},props={})=>'<script data-page="app" type="application/json">'+JSON.stringify({props:{anime:{slug:"one-piece-op",title:"One Piece",type:"TV",...over},...props}})+'</script>';
   const actual='<a class="[&>svg]:size-4" href="/one-piece-episode-1180-subtitle-indonesia">1180</a>';
   const unrelated='<a href="/one-piece-movie-episode-1180-subtitle-indonesia">Other</a>';
   const foreign='<a href="https://unrelated.invalid/one-piece-episode-1180-subtitle-indonesia">Other</a>';
-  const html=app()+actual+unrelated+foreign+actual;
-  assert.equal(alias(html,show),"one-piece");
+  const html=actual+unrelated+foreign+actual;
   assert.deepEqual(list(html,show),[]);
-  assert.deepEqual(list(html,show,alias(html,show)).map(x=>x.episodeNum),[1180]);
-  assert.equal(alias(app({title:"Different"})+actual,show),null);
-  assert.equal(alias(app({type:"Movie"})+actual,show),null);
-  assert.equal(alias(app({}, {isLocked:true})+actual,show),null);
-  assert.equal(alias(app({}, {isPreview:true})+actual,show),null);
-  assert.equal(alias(app()+actual,"https://unrelated.invalid/anime/one-piece-op"),null);
-  assert.deepEqual(list(app({slug:"one-piece-remake"})+actual,"https://kuronime.sbs/anime/one-piece-remake"),[]);
+  assert.deepEqual(list(html,show,"one-piece").map(x=>x.episodeNum),[1180]);
+  assert.deepEqual(list(actual,"https://kuronime.sbs/anime/one-piece-remake"),[]);
   assert.deepEqual(list('<a href="/ordinary-show-episode-7-subtitle-indonesia">7</a>'+actual,"https://kuronime.sbs/anime/ordinary-show").map(x=>x.episodeNum),[7]);
 });
 test("generic D1 alias checks current metadata; ordinary catalog needs no alias request",async()=>{
@@ -131,14 +124,14 @@ test("generic D1 alias checks current metadata; ordinary catalog needs no alias 
     assert.equal(calls,1);
   }finally{global.fetch=prev;}
 });
-test("migration fallback is only used if D1 is unavailable, not after explicit not_found",async()=>{
+test("alias uses D1 only; unavailable or missing D1 does not guess",async()=>{
   const {KURO_EP_RESOLVE_LIST:resolve}=require("./kuro.js");
   const show="https://kuronime.sbs/anime/one-piece-op";
   const html='<script data-page="app" type="application/json">'+JSON.stringify({props:{anime:{slug:"one-piece-op",title:"One Piece",type:"TV"}}})+'</script><a href="/one-piece-episode-1180">1180</a>';
   const prev=global.fetch;
   try {
     global.fetch=async()=>({status:503});
-    assert.deepEqual((await resolve(html,show)).map(x=>x.episodeNum),[1180]);
+    assert.deepEqual(await resolve(html,show),[]);
     global.fetch=async()=>({status:200,text:async()=>JSON.stringify({status:"not_found",showSlug:"one-piece-op"})});
     assert.deepEqual(await resolve(html,show),[]);
     global.fetch=async()=>({status:200,text:async()=>JSON.stringify({status:"matched",showSlug:"one-piece-op",showTitle:"One Piece",mediaType:"tv",episodeSlug:"one-piece"})});

@@ -204,23 +204,9 @@ function KURO_EP_LINK(href, base=e) {
         return {slug: match[1], episodeNum: Number(match[2]), url: url.href};
     } catch (_) { return null; }
 }
-// Temporary compatibility fallback for unavailable D1 during migration.
-// Remove after the deployed alias row has been verified.
-function KURO_EP_METADATA_ALIAS(html, showUrl) {
-    try {
-        const page = new URL(showUrl,e);
-        if (page.origin !== new URL(e).origin || page.search || page.hash ||
-            page.pathname.replace(/\/+$/,"") !== "/anime/one-piece-op") return null;
-        const anime = KURO_META_PAGE(html,{url:showUrl});
-        if (!anime || anime.slug !== "one-piece-op" ||
-            KURO_META_KEY(anime.title) !== "onepiece" ||
-            String(anime.type||"").toLowerCase() !== "tv") return null;
-        return "one-piece";
-    } catch (_) { return null; }
-}
 function KURO_EP_METADATA_ANCHORS(html) {
     const out=[];
-    // Quote-aware, for the observed catalog only. An attribute class may contain >.
+    // Quote-aware for verified catalog aliases. An attribute class may contain >.
     const pattern=/<!--[\s\S]*?-->|<script\b(?:"[^"]*"|'[^']*'|[^'">])*?>[\s\S]*?<\/script\s*>|<a\b((?:"[^"]*"|'[^']*'|[^'">])*)>([\s\S]*?)<\/a\s*>/gi;
     for(const match of String(html).matchAll(pattern)){
         if(match[1]===undefined)continue;
@@ -260,7 +246,7 @@ async function KURO_EP_RESOLVE_LIST(html,showUrl) {
     let anime;
     try {anime=KURO_META_PAGE(html,{url:showUrl});} catch (_) {return regular;}
     if(!anime||String(anime.type||"").toLowerCase()!=="tv")return regular;
-    let timer,alias=null,available=false;
+    let timer,alias=null;
     try {
         const request=(async()=>{
             const response=await fetch(KIT_STAGE_ALIAS_ENDPOINT+"?showSlug="+encodeURIComponent(slug),{
@@ -272,10 +258,9 @@ async function KURO_EP_RESOLVE_LIST(html,showUrl) {
             return body;
         })();
         const body=await Promise.race([request,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),1000);})]);
-        if(body){available=true;alias=KURO_EP_ALIAS_HINT(anime,slug,body);}
+        if(body)alias=KURO_EP_ALIAS_HINT(anime,slug,body);
     } catch (_) {} finally {if(timer!=null)clearTimeout(timer);}
-    if(!available)alias=KURO_EP_METADATA_ALIAS(html,showUrl);
-    if(alias)console.log("[Kuro Metadata] episode alias source="+(available?"D1":"temporary fallback"));
+    if(alias)console.log("[Kuro Metadata] episode alias source=D1");
     return alias?KURO_EP_LIST(html,showUrl,alias):regular;
 }
 async function _(t) {
@@ -920,6 +905,6 @@ async function X(id,type,season,episode) {
     const streams=await KIT(id,episode);
     return Array.isArray(streams)?streams.filter(Boolean):[];
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={getStreams:X,onSettings,KIT_STAGE_ELIGIBLE,KIT_STAGE_SLUG,KIT_STAGE_MATCH,KIT_STAGE_RECONCILE,KIT_STAGE_RECOVER,KIT_STAGE_NEEDED,KURO_META_EQ,KURO_META_MATCH,KIT_NOTATION_REVIEW,KURO_EP_LIST,KURO_EP_METADATA_ALIAS,KURO_EP_ALIAS_HINT,KURO_EP_RESOLVE_LIST};
+if(typeof module!=="undefined"&&module.exports)module.exports={getStreams:X,onSettings,KIT_STAGE_ELIGIBLE,KIT_STAGE_SLUG,KIT_STAGE_MATCH,KIT_STAGE_RECONCILE,KIT_STAGE_RECOVER,KIT_STAGE_NEEDED,KURO_META_EQ,KURO_META_MATCH,KIT_NOTATION_REVIEW,KURO_EP_LIST,KURO_EP_ALIAS_HINT,KURO_EP_RESOLVE_LIST};
 else {global.getStreams=X;global.onSettings=onSettings;}
 
