@@ -1,0 +1,19 @@
+{
+  "name": "Kuro Metadata Candidate",
+  "version": "0.1.0",
+  "scrapers": [
+    {
+      "id": "KuroMetadataCandidate",
+      "name": "Kuro Metadata Candidate",
+      "description": "Baseline Kuro with optional captured-metadata corroboration; existing stream logic unchanged",
+      "version": "0.1.0",
+      "author": "anjvsmara",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "kuro.js",
+      "enabled": true,
+      "contentLanguage": ["id"],
+      "formats": ["m3u8", "mp4"],
+      "hasSettings": true
+    }
+  ]
+}
