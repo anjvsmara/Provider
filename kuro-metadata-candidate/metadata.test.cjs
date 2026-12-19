@@ -20,22 +20,20 @@ test("unsupported or invalid ID keeps original working entrypoint behavior",asyn
   assert.deepEqual(await getStreams("bad","tv",1,1),[]);
   assert.deepEqual(await getStreams("kitsu:1","movie"),[]);
 });
-test("stage request is optional, scoped and uses only supplied metadata",async()=>{
+test("stage request is tokenless, scoped and uses only supplied metadata",async()=>{
   const previous=global.fetch;
   const originalSettings=global.SCRAPER_SETTINGS;
   let calls=0;
   global.fetch=async (url,opts)=>{
     calls++;
-    assert.equal(url,"https://anime-resolver-lab-stage.anjvsmara.workers.dev/v1/stage-match");
+    assert.equal(url,"https://anime-resolver-lab-stage.anjvsmara.workers.dev/v1/metadata-match");
     assert.equal(opts.redirect,"manual");
-    assert.equal(opts.headers.Authorization,"Bearer 123456789012345678901234");
+    assert.equal(opts.headers.Authorization,undefined);
     assert.deepEqual(JSON.parse(opts.body),{catalogId:id,kitsuJson:{data:{id:"7442"}}});
     return {status:200,text:async()=>JSON.stringify(body)};
   };
   try{
     global.SCRAPER_SETTINGS={};
-    assert.equal(await match("7442",{kitsuJson:{data:{id:"7442"}}}),null);
-    global.SCRAPER_SETTINGS={stageEngineToken:"123456789012345678901234"};
     assert.equal(await match("7442",{}),null);
     assert.equal(await match("7442",{kitsuJson:{data:{id:"7442"}}}),name);
     assert.equal(calls,1);
@@ -95,7 +93,8 @@ test("verified One Piece catalog alias accepts its observed episode-number metad
   const foreign='<a href="https://unrelated.invalid/one-piece-episode-1180-subtitle-indonesia">Other</a>';
   const html=app()+actual+unrelated+foreign+actual;
   assert.equal(alias(html,show),"one-piece");
-  assert.deepEqual(list(html,show).map(x=>x.episodeNum),[1180]);
+  assert.deepEqual(list(html,show),[]);
+  assert.deepEqual(list(html,show,alias(html,show)).map(x=>x.episodeNum),[1180]);
   assert.equal(alias(app({title:"Different"})+actual,show),null);
   assert.equal(alias(app({type:"Movie"})+actual,show),null);
   assert.equal(alias(app({}, {isLocked:true})+actual,show),null);
@@ -103,4 +102,46 @@ test("verified One Piece catalog alias accepts its observed episode-number metad
   assert.equal(alias(app()+actual,"https://unrelated.invalid/anime/one-piece-op"),null);
   assert.deepEqual(list(app({slug:"one-piece-remake"})+actual,"https://kuronime.sbs/anime/one-piece-remake"),[]);
   assert.deepEqual(list('<a href="/ordinary-show-episode-7-subtitle-indonesia">7</a>'+actual,"https://kuronime.sbs/anime/ordinary-show").map(x=>x.episodeNum),[7]);
+});
+test("generic D1 alias checks current metadata; ordinary catalog needs no alias request",async()=>{
+  const {KURO_EP_ALIAS_HINT:hint,KURO_EP_RESOLVE_LIST:resolve}=require("./kuro.js");
+  const slug="example-list", show="https://kuronime.sbs/anime/"+slug;
+  const anime={slug,title:"Example",type:"TV"};
+  const html='<script data-page="app" type="application/json">'+JSON.stringify({props:{anime}})+'</script>';
+  const body={status:"matched",showSlug:slug,showTitle:"Example",mediaType:"tv",episodeSlug:"example"};
+  assert.equal(hint(anime,slug,body),"example");
+  assert.equal(hint({...anime,title:"Other"},slug,body),null);
+  assert.equal(hint(anime,slug,{...body,showSlug:"other"}),null);
+  assert.equal(hint(anime,slug,{...body,episodeSlug:"other/path"}),null);
+  const prev=global.fetch;
+  let calls=0;
+  global.fetch=async(url,opts)=>{
+    calls++;
+    assert.equal(url,"https://anime-resolver-lab-stage.anjvsmara.workers.dev/v1/catalog-alias?showSlug="+slug);
+    assert.equal(opts.headers,undefined);
+    return {status:200,text:async()=>JSON.stringify(body)};
+  };
+  try {
+    assert.deepEqual((await resolve(html+'<a href="/example-list-episode-1">1</a>',show)).map(x=>x.episodeNum),[1]);
+    assert.equal(calls,0);
+    assert.deepEqual((await resolve(html+'<a href="/example-episode-2">2</a>',show)).map(x=>x.episodeNum),[2]);
+    assert.equal(calls,1);
+    const locked=html.replace('"props":{','"props":{"isLocked":true,');
+    assert.deepEqual(await resolve(locked+'<a href="/example-episode-2">2</a>',show),[]);
+    assert.equal(calls,1);
+  }finally{global.fetch=prev;}
+});
+test("migration fallback is only used if D1 is unavailable, not after explicit not_found",async()=>{
+  const {KURO_EP_RESOLVE_LIST:resolve}=require("./kuro.js");
+  const show="https://kuronime.sbs/anime/one-piece-op";
+  const html='<script data-page="app" type="application/json">'+JSON.stringify({props:{anime:{slug:"one-piece-op",title:"One Piece",type:"TV"}}})+'</script><a href="/one-piece-episode-1180">1180</a>';
+  const prev=global.fetch;
+  try {
+    global.fetch=async()=>({status:503});
+    assert.deepEqual((await resolve(html,show)).map(x=>x.episodeNum),[1180]);
+    global.fetch=async()=>({status:200,text:async()=>JSON.stringify({status:"not_found",showSlug:"one-piece-op"})});
+    assert.deepEqual(await resolve(html,show),[]);
+    global.fetch=async()=>({status:200,text:async()=>JSON.stringify({status:"matched",showSlug:"one-piece-op",showTitle:"One Piece",mediaType:"tv",episodeSlug:"one-piece"})});
+    assert.deepEqual((await resolve(html,show)).map(x=>x.episodeNum),[1180]);
+  }finally{global.fetch=prev;}
 });

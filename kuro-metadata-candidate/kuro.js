@@ -204,8 +204,8 @@ function KURO_EP_LINK(href, base=e) {
         return {slug: match[1], episodeNum: Number(match[2]), url: url.href};
     } catch (_) { return null; }
 }
-// User's actual metadata audit: the One Piece catalog has a different slug
-// from its episode entries. Do not broadly remove suffixes from other titles.
+// Temporary compatibility fallback for unavailable D1 during migration.
+// Remove after the deployed alias row has been verified.
 function KURO_EP_METADATA_ALIAS(html, showUrl) {
     try {
         const page = new URL(showUrl,e);
@@ -228,9 +228,8 @@ function KURO_EP_METADATA_ANCHORS(html) {
     }
     return out;
 }
-function KURO_EP_LIST(html, showUrl) {
+function KURO_EP_LIST(html, showUrl, alias = null) {
     const slug = new URL(showUrl, e).pathname.replace(/\/+$/, "").split("/").pop();
-    const alias = KURO_EP_METADATA_ALIAS(html,showUrl);
     const seen = new Set();
     const anchors=alias ? KURO_EP_METADATA_ANCHORS(html) : A(html);
     const records=anchors.flatMap(anchor => {
@@ -244,9 +243,44 @@ function KURO_EP_LIST(html, showUrl) {
     return records;
 }
 
+function KURO_EP_ALIAS_HINT(anime, slug, body) {
+    if (!anime || !body || body.status !== "matched" || anime.slug !== slug ||
+        body.showSlug !== slug || typeof body.showTitle !== "string" ||
+        !KURO_META_KEY(anime.title) || KURO_META_KEY(anime.title) !== KURO_META_KEY(body.showTitle) ||
+        String(anime.type||"").toLowerCase() !== "tv" || body.mediaType !== "tv" ||
+        typeof body.episodeSlug !== "string" || body.episodeSlug.length > 200 ||
+        !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(body.episodeSlug)) return null;
+    return body.episodeSlug;
+}
+async function KURO_EP_RESOLVE_LIST(html,showUrl) {
+    const regular=KURO_EP_LIST(html,showUrl);
+    if(regular.length)return regular;
+    const slug=KIT_STAGE_SLUG(showUrl);
+    if(!slug||slug.length>200)return regular;
+    let anime;
+    try {anime=KURO_META_PAGE(html,{url:showUrl});} catch (_) {return regular;}
+    if(!anime||String(anime.type||"").toLowerCase()!=="tv")return regular;
+    let timer,alias=null,available=false;
+    try {
+        const request=(async()=>{
+            const response=await fetch(KIT_STAGE_ALIAS_ENDPOINT+"?showSlug="+encodeURIComponent(slug),{
+                method:"GET",redirect:"manual"
+            });
+            if(response.status!==200)return null;
+            const body=JSON.parse(await response.text());
+            if(body.showSlug!==slug||!["matched","not_found"].includes(body.status))return null;
+            return body;
+        })();
+        const body=await Promise.race([request,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),1000);})]);
+        if(body){available=true;alias=KURO_EP_ALIAS_HINT(anime,slug,body);}
+    } catch (_) {} finally {if(timer!=null)clearTimeout(timer);}
+    if(!available)alias=KURO_EP_METADATA_ALIAS(html,showUrl);
+    if(alias)console.log("[Kuro Metadata] episode alias source="+(available?"D1":"temporary fallback"));
+    return alias?KURO_EP_LIST(html,showUrl,alias):regular;
+}
 async function _(t) {
     const n = KIT_SHOW_CACHE.get(t) || await m(t, { headers: { Referer: e } });
-    return KURO_EP_LIST(n,t);
+    return KURO_EP_RESOLVE_LIST(n,t);
 }
 
 function HOME_SLUG(t) {
@@ -286,8 +320,7 @@ const EXP_WORKER = "https://kuro-player-test.anjvsmara.workers.dev";
 function onSettings() {
     return [
       {type:"info",label:"Only use for media you have permission to integrate. This dedicated Worker token is stored in app settings; the current UI may show it as plain text."},
-      {type:"text",key:"workerToken",label:"Dedicated Worker token",isPassword:true,description:"Use only the scoped PROBE_TOKEN; never a Cloudflare account token."},
-      {type:"text",key:"stageEngineToken",label:"Metadata staging token (opsional)",isPassword:true,description:"STAGE_ENGINE_TOKEN untuk identitas yang belum pasti saja. Kosongkan untuk memakai Kuro lama. Jangan gunakan D1 API token."}
+      {type:"text",key:"workerToken",label:"Dedicated Worker token",isPassword:true,description:"Use only the scoped PROBE_TOKEN; never a Cloudflare account token."}
     ];
 }
 function EXP_TOKEN() {
@@ -485,11 +518,8 @@ const KIT_EPISODE_OFFSET = {
 };
 let KIT_AMBIG = null;
 // D1 pilot: optional metadata corroboration only, never a playback URL source.
-const KIT_STAGE_ENDPOINT = "https://anime-resolver-lab-stage.anjvsmara.workers.dev/v1/stage-match";
-function KIT_STAGE_TOKEN() {
-    const token = typeof SCRAPER_SETTINGS !== "undefined" && SCRAPER_SETTINGS && SCRAPER_SETTINGS.stageEngineToken;
-    return typeof token === "string" ? token.trim() : "";
-}
+const KIT_STAGE_ENDPOINT = "https://anime-resolver-lab-stage.anjvsmara.workers.dev/v1/metadata-match";
+const KIT_STAGE_ALIAS_ENDPOINT = "https://anime-resolver-lab-stage.anjvsmara.workers.dev/v1/catalog-alias";
 function KIT_STAGE_SLUG(url) {
     try {
         const u = new URL(url, e);
@@ -511,15 +541,14 @@ function KIT_STAGE_ELIGIBLE(body, catalogId) {
     return match.slug;
 }
 async function KIT_STAGE_MATCH(kitId, kit) {
-    const token = KIT_STAGE_TOKEN();
-    if (token.length < 24 || !kit || !kit.kitsuJson) return null;
+    if (!kit || !kit.kitsuJson) return null;
     const catalogId = "kitsu:" + kitId;
     let timer;
     try {
         const request = (async () => {
             const response = await fetch(KIT_STAGE_ENDPOINT, {
                 method:"POST", redirect:"manual",
-                headers:{Authorization:"Bearer " + token,"Content-Type":"application/json"},
+                headers:{"Content-Type":"application/json"},
                 body:JSON.stringify({catalogId,kitsuJson:kit.kitsuJson})
             });
             if (response.status !== 200) return null;
@@ -891,6 +920,6 @@ async function X(id,type,season,episode) {
     const streams=await KIT(id,episode);
     return Array.isArray(streams)?streams.filter(Boolean):[];
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={getStreams:X,onSettings,KIT_STAGE_ELIGIBLE,KIT_STAGE_SLUG,KIT_STAGE_MATCH,KIT_STAGE_RECONCILE,KIT_STAGE_RECOVER,KIT_STAGE_NEEDED,KURO_META_EQ,KURO_META_MATCH,KIT_NOTATION_REVIEW,KURO_EP_LIST,KURO_EP_METADATA_ALIAS};
+if(typeof module!=="undefined"&&module.exports)module.exports={getStreams:X,onSettings,KIT_STAGE_ELIGIBLE,KIT_STAGE_SLUG,KIT_STAGE_MATCH,KIT_STAGE_RECONCILE,KIT_STAGE_RECOVER,KIT_STAGE_NEEDED,KURO_META_EQ,KURO_META_MATCH,KIT_NOTATION_REVIEW,KURO_EP_LIST,KURO_EP_METADATA_ALIAS,KURO_EP_ALIAS_HINT,KURO_EP_RESOLVE_LIST};
 else {global.getStreams=X;global.onSettings=onSettings;}
 
