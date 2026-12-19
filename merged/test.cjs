@@ -60,7 +60,7 @@ async function runTests(core, bundle) {
   check(typeof common.exports.getStreams === "function" && typeof common.exports.onSettings === "function", "full bundle CommonJS exports");
   const glob = {};
   new Function("global", "fetch", "console", "SCRAPER_SETTINGS", bundle)(glob, offline, logger, {});
-  check(typeof glob.getStreams === "function" && glob.onSettings().some(s => s.key === "workerToken"), "full bundle global exports and real settings");
+  check(typeof glob.getStreams === "function" && glob.onSettings().length === 0, "full bundle global exports without token settings");
   check((await glob.getStreams("invalid-id", "tv", 1, 1)).length === 0, "full bundle rejects invalid ID");
   check((await glob.getStreams("kitsu:123:1", "tv", 1, 1)).length === 0, "full bundle handles offline sources");
   return passed;

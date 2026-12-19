@@ -1,12 +1,12 @@
 {
   "name": "Anime Merge",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "scrapers": [
     {
       "id": "AnimeMergeExperimental",
       "name": "Anime Merge",
-      "description": "Combined anime provider; Kuro requires dedicated scoped Worker token; authorized media only",
-      "version": "0.1.2",
+      "description": "Combined anime provider with Kuro, Hido and Same",
+      "version": "0.1.3",
       "author": "anjvsmara",
       "supportedTypes": [
         "tv",
@@ -14,7 +14,7 @@
       ],
       "filename": "anime.js",
       "enabled": true,
-      "hasSettings": true,
+      "hasSettings": false,
       "contentLanguage": [
         "id"
       ],

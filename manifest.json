@@ -1,12 +1,12 @@
 {
   "name": "Anime",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "scrapers": [
     {
       "id": "Kuro",
       "name": "Kuro",
       "description": "Streaming",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "author": "anjvsmara",
       "supportedTypes": [
         "tv"
@@ -19,7 +19,7 @@
       "formats": [
         "mp4"
       ],
-      "hasSettings": true
+      "hasSettings": false
     },
     {
       "id": "Same",

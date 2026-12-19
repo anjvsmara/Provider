@@ -76,7 +76,8 @@ function createMergedProvider(factories, nativeFetch, logger) {
   }
   function onSettings() {
     const kuro = factories.find(function (entry) { return entry.name === "Kuro"; });
-    return kuro ? kuro.make(nativeFetch).onSettings() : [];
+    const provider = kuro && kuro.make(nativeFetch);
+    return provider && typeof provider.onSettings === "function" ? provider.onSettings() : [];
   }
   return { getStreams: getStreams, onSettings: onSettings };
 }
