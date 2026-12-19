@@ -157,3 +157,18 @@ test("1080p only, with 720p fallback after link validation",()=>{
   assert.deepEqual(best([low,{...high,url:"a"}]),[{...high,url:"a"}]);
   assert.deepEqual(best([]),[]);
 });
+test("player omits authorization even with old settings and prefers 1080p",async()=>{
+  const previous=global.fetch,settings=global.SCRAPER_SETTINGS;
+  const path="/example-episode-1-subtitle-indonesia";
+  try {
+    global.SCRAPER_SETTINGS={workerToken:"old-value-must-not-be-used"};
+    global.fetch=async(url,opts)=>{
+      assert.equal(new Headers(opts.headers).has("authorization"),false);
+      assert.deepEqual(JSON.parse(opts.body),{path});
+      return Response.json({result:"EMBED_URL_OK",animeSlug:"example",episodeSlug:path.slice(1),episode:1,
+        embeds:["720p","1080p"].map(quality=>({host:"pixeldrain",quality,embed:"https://pixeldrain.com/u/"+quality}))});
+    };
+    const streams=await require("./kuro.js").resolvePlayer("https://kuronime.sbs"+path);
+    assert.deepEqual(streams.map(s=>s.quality),["1080p"]);
+  }finally{global.fetch=previous;global.SCRAPER_SETTINGS=settings;}
+});

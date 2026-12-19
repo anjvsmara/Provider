@@ -312,16 +312,6 @@ async function R(t, e, n) {
 }
 function U(t) { return (String(t || "").match(/^https?:\/\/([^\/]+)/) || [])[1] || "?"; }
 const EXP_WORKER = "https://kuro-player-test.anjvsmara.workers.dev";
-function onSettings() {
-    return [
-      {type:"info",label:"Only use for media you have permission to integrate. This dedicated Worker token is stored in app settings; the current UI may show it as plain text."},
-      {type:"text",key:"workerToken",label:"Dedicated Worker token",isPassword:true,description:"Use only the scoped PROBE_TOKEN; never a Cloudflare account token."}
-    ];
-}
-function EXP_TOKEN() {
-    const cfg=typeof SCRAPER_SETTINGS==="object"&&SCRAPER_SETTINGS?SCRAPER_SETTINGS:{};
-    return typeof cfg.workerToken==="string"?cfg.workerToken.trim():"";
-}
 function KURO_BEST_QUALITY(streams) {
     const quality = streams.some(s => s.quality === "1080p") ? "1080p" : "720p";
     return k(streams.filter(s => s.quality === quality));
@@ -332,10 +322,8 @@ async function $(episodeUrl) {
     const path=episodeUrl.slice(prefix.length);
     const hit=path.match(/^\/([a-z0-9]+(?:-[a-z0-9]+)*)-episode-(\d+(?:\.\d+)?)-subtitle-indonesia$/);
     if(!hit)throw Error("Format episode belum didukung");
-    const token=EXP_TOKEN();
-    if(token.length<24)throw Error("Token Worker belum diatur");
-    const response=await fetch(EXP_WORKER+"/resolve",{method:"POST",redirect:"manual",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({path})});
-    if(response.status===401)throw Error("Token Worker ditolak");
+    const response=await fetch(EXP_WORKER+"/resolve",{method:"POST",redirect:"manual",headers:{"Content-Type":"application/json"},body:JSON.stringify({path})});
+    if(response.status===401)throw Error("Worker meminta autentikasi. Periksa versi deployment.");
     if(response.status===403||response.status===428)throw Error("Akses episode tidak diizinkan atau perlu verifikasi");
     if(response.status!==200)throw Error("Worker gagal (HTTP "+response.status+")");
     const data=JSON.parse(await response.text());
@@ -913,13 +901,12 @@ async function KIT_MOVIE(raw) {
 }
 
 async function X(id,type,season,episode) {
-    console.log("[Kuro Metadata] candidate v0.1.8");
+    console.log("[Kuro Metadata] candidate v0.1.9");
     if(String(type)==="movie") {O("Film belum didukung versi eksperimen");return [];}
     if(!/^kitsu:\d+(?::\d+)?$/i.test(String(id))) {O("ID Kitsu tidak valid");return [];}
-    if(EXP_TOKEN().length<24) {O("Token Worker belum diatur");return [];}
     const streams=await KIT(id,episode);
     return Array.isArray(streams)?streams.filter(Boolean):[];
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={getStreams:X,KURO_BEST_QUALITY,onSettings,KIT_STAGE_ELIGIBLE,KIT_STAGE_SLUG,KIT_STAGE_MATCH,KIT_STAGE_RECONCILE,KIT_STAGE_RECOVER,KIT_STAGE_NEEDED,KURO_META_EQ,KURO_META_MATCH,KIT_NOTATION_REVIEW,KURO_EP_LIST,KURO_EP_ALIAS_HINT,KURO_EP_RESOLVE_LIST};
-else {global.getStreams=X;global.onSettings=onSettings;}
+if(typeof module!=="undefined"&&module.exports)module.exports={getStreams:X,KURO_BEST_QUALITY,resolvePlayer:$,KIT_STAGE_ELIGIBLE,KIT_STAGE_SLUG,KIT_STAGE_MATCH,KIT_STAGE_RECONCILE,KIT_STAGE_RECOVER,KIT_STAGE_NEEDED,KURO_META_EQ,KURO_META_MATCH,KIT_NOTATION_REVIEW,KURO_EP_LIST,KURO_EP_ALIAS_HINT,KURO_EP_RESOLVE_LIST};
+else {global.getStreams=X;}
 

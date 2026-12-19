@@ -1,12 +1,12 @@
 {
   "name": "Kuro Metadata Candidate",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "scrapers": [
     {
       "id": "KuroMetadataCandidate",
       "name": "Kuro Metadata Candidate",
       "description": "Current Kuro TV baseline; read-only D1 metadata review and verified catalog aliases",
-      "version": "0.1.8",
+      "version": "0.1.9",
       "author": "anjvsmara",
       "supportedTypes": [
         "tv"
@@ -19,7 +19,7 @@
       "formats": [
         "mp4"
       ],
-      "hasSettings": true
+      "hasSettings": false
     }
   ]
 }
