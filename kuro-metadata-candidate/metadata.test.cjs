@@ -147,3 +147,13 @@ test("alias uses D1 only; unavailable or missing D1 does not guess",async()=>{
     assert.deepEqual((await resolve(html,show)).map(x=>x.episodeNum),[1180]);
   }finally{global.fetch=prev;}
 });
+test("1080p only, with 720p fallback after link validation",()=>{
+  const best=require("./kuro.js").KURO_BEST_QUALITY;
+  const low={quality:"720p",url:"a"},high={quality:"1080p",url:"b"};
+  assert.deepEqual(best([low,high]),[high]);
+  assert.deepEqual(best([high,low]),[high]);
+  assert.deepEqual(best([low,low]),[low]);
+  assert.deepEqual(best([high]),[high]);
+  assert.deepEqual(best([low,{...high,url:"a"}]),[{...high,url:"a"}]);
+  assert.deepEqual(best([]),[]);
+});

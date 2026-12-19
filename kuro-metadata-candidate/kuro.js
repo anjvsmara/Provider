@@ -322,6 +322,10 @@ function EXP_TOKEN() {
     const cfg=typeof SCRAPER_SETTINGS==="object"&&SCRAPER_SETTINGS?SCRAPER_SETTINGS:{};
     return typeof cfg.workerToken==="string"?cfg.workerToken.trim():"";
 }
+function KURO_BEST_QUALITY(streams) {
+    const quality = streams.some(s => s.quality === "1080p") ? "1080p" : "720p";
+    return k(streams.filter(s => s.quality === quality));
+}
 async function $(episodeUrl) {
     const prefix="https://kuronime.sbs";
     if(typeof episodeUrl!=="string"||!episodeUrl.startsWith(prefix+"/"))throw Error("URL episode tidak valid");
@@ -345,7 +349,7 @@ async function $(episodeUrl) {
       const stream=S(item.embed,episodeUrl,item.quality);
       if(stream)streams.push(stream);
     }
-    return k(streams);
+    return KURO_BEST_QUALITY(streams);
 }
 const q = { 30984: { 17: 50 } }, K = t + "/mapping";
 const KIT_SEA = /(?:\b(\d+)(?:st|nd|rd|th)\s+season\b)|(?:\bseason\s*(\d+)\b)|(?:第\s*(\d+)\s*期)/i;
@@ -909,13 +913,13 @@ async function KIT_MOVIE(raw) {
 }
 
 async function X(id,type,season,episode) {
-    console.log("[Kuro Metadata] candidate v0.1.7");
+    console.log("[Kuro Metadata] candidate v0.1.8");
     if(String(type)==="movie") {O("Film belum didukung versi eksperimen");return [];}
     if(!/^kitsu:\d+(?::\d+)?$/i.test(String(id))) {O("ID Kitsu tidak valid");return [];}
     if(EXP_TOKEN().length<24) {O("Token Worker belum diatur");return [];}
     const streams=await KIT(id,episode);
     return Array.isArray(streams)?streams.filter(Boolean):[];
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={getStreams:X,onSettings,KIT_STAGE_ELIGIBLE,KIT_STAGE_SLUG,KIT_STAGE_MATCH,KIT_STAGE_RECONCILE,KIT_STAGE_RECOVER,KIT_STAGE_NEEDED,KURO_META_EQ,KURO_META_MATCH,KIT_NOTATION_REVIEW,KURO_EP_LIST,KURO_EP_ALIAS_HINT,KURO_EP_RESOLVE_LIST};
+if(typeof module!=="undefined"&&module.exports)module.exports={getStreams:X,KURO_BEST_QUALITY,onSettings,KIT_STAGE_ELIGIBLE,KIT_STAGE_SLUG,KIT_STAGE_MATCH,KIT_STAGE_RECONCILE,KIT_STAGE_RECOVER,KIT_STAGE_NEEDED,KURO_META_EQ,KURO_META_MATCH,KIT_NOTATION_REVIEW,KURO_EP_LIST,KURO_EP_ALIAS_HINT,KURO_EP_RESOLVE_LIST};
 else {global.getStreams=X;global.onSettings=onSettings;}
 
