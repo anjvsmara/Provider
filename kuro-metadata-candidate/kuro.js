@@ -544,10 +544,9 @@ async function KIT_STAGE_RECOVER(results,titles,expectedType,movieAliases,slug,a
 function KIT_STAGE_NEEDED(pick,results,titles) {
     if (!results.length) return false;
     if (!pick) return true;
-    const keys=new Set(titles.map(KURO_META_KEY).filter(Boolean));
-    const exact=results.filter(r=>keys.has(KURO_META_KEY(r.title)));
+    const exact=results.filter(r=>titles.some(title=>KURO_META_EQ(title,r.title)));
     const unique=new Set(exact.map(r=>KIT_STAGE_SLUG(r.url)||r.url));
-    return !(unique.size===1 && keys.has(KURO_META_KEY(pick.title)) && unique.has(KIT_STAGE_SLUG(pick.url)||pick.url));
+    return !(unique.size===1 && titles.some(title=>KURO_META_EQ(title,pick.title)) && unique.has(KIT_STAGE_SLUG(pick.url)||pick.url));
 }
 
 async function KIT_TITLES(kitId) {
@@ -575,6 +574,24 @@ async function KIT_TITLES(kitId) {
 function KURO_META_KEY(value) {
     return String(value||"").normalize("NFKC").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"");
 }
+
+// Full title equality after rewriting only explicit numeric season notation.
+// Do not drop suffixes, parts, years, or substitute similar keywords.
+function KURO_META_EQ(a,b) {
+    const ak=KURO_META_KEY(a), bk=KURO_META_KEY(b);
+    if (!ak || !bk) return false;
+    if (ak === bk) return true;
+    const as=KIT_SEASON(a), bs=KIT_SEASON(b);
+    if (!Number.isSafeInteger(as) || as<=0 || as!==bs || KIT_PART(a)!==KIT_PART(b)) return false;
+    const canonical=x=>KURO_META_KEY(String(x).replace(/\b(\d+)(?:st|nd|rd|th)\s+season\b/gi,"Season $1"));
+    return canonical(a)===canonical(b);
+}
+function KIT_NOTATION_REVIEW(results,titles) {
+    const literal=results.some(item=>titles.some(title=>KURO_META_KEY(title)===KURO_META_KEY(item.title)));
+    if (literal) return null; // retain the existing exact-title path
+    const equivalent=results.filter(item=>titles.some(title=>KURO_META_EQ(title,item.title)));
+    return equivalent.length ? equivalent : null;
+}
 function KURO_META_ALIASES(anime) {
     return [anime.title,anime.english,anime.japanese,...(Array.isArray(anime.synonyms)?anime.synonyms:[])].filter(x=>typeof x==="string").flatMap(x=>x.split(/[,;、，|]+/).concat([x])).map(x=>x.trim()).filter(Boolean);
 }
@@ -586,9 +603,8 @@ function KURO_META_MATCH(anime,titles,expectedType) {
     const actualSeason=KIT_SEASON(anime.title);
     const actualPart=KIT_PART(anime.title);
     if(actualSeason!=null&&actualSeason!==season || actualPart!=null&&actualPart!==part)return false;
-    const keys=new Set(titles.map(KURO_META_KEY).filter(Boolean));
     return KURO_META_ALIASES(anime).some(alias=>{
-        if(!keys.has(KURO_META_KEY(alias)))return false;
+        if(!titles.some(title=>KURO_META_EQ(title,alias)))return false;
         return (actualSeason??KIT_SEASON(alias)??1)===season && (actualPart??KIT_PART(alias)??null)===part;
     });
 }
@@ -612,7 +628,7 @@ async function KIT_SEARCH(titles) {
     const results=[],urls=new Set();
     const merge=parts=>{for(const item of [].concat(...parts))if(!urls.has(item.url)){urls.add(item.url);results.push(item);}};
     merge(await Promise.all(queries.slice(0,6).map(q=>T(q))));
-    if(results.some(item=>titles.some(title=>KURO_META_KEY(item.title)===KURO_META_KEY(title))))return results;
+    if(results.some(item=>titles.some(title=>KURO_META_EQ(title,item.title))))return results;
     const fallback=[], roots=[];
     for(const title of titles){
         const root=title.replace(/\b(?:the\s+)?final\s+season\b|\b\d+(?:st|nd|rd|th)\s+season\b|\bseason\s*\d+\b|\b(?:part|cour)\s*\d+\b|第\s*\d+\s*期/gi," ").replace(/\s+/g," ").trim();
@@ -716,17 +732,25 @@ async function KIT(raw, epParam) {
         KIT_SHOW_CACHE = new Map();
         const res = (await KIT_SEARCH(titles)).filter(item=>!kit.type||!item.type||String(item.type).toLowerCase()===kit.type);
         let pick = KIT_PICK(res, titles);
+        const notationReview=KIT_NOTATION_REVIEW(res,titles);
+        if (notationReview) {
+            console.log("[Kuro Metadata] full-title season notation candidates="+notationReview.length+"; detail verification required");
+            pick=null;
+        }
         // A fuzzy title is only a candidate; verify a structured alias before using it.
         if(pick&&!titles.some(title=>KURO_META_KEY(title)===KURO_META_KEY(pick.title))) {
             const exactSeason=titles.some(title=>KIT_SEASON(title)!=null&&KIT_SEASON(title)===KIT_RESULT_SEASON(pick)&&KIT_KEY(KIT_BASE(title))===KIT_KEY(KIT_BASE(pick.title))&&KIT_PART(title)===KIT_PART(pick.title));
             if(!exactSeason)pick=null;
         }
-        const needsReview=KIT_STAGE_NEEDED(pick,res,titles);
+        const indexCandidate=pick ?? (notationReview?.length===1 ? notationReview[0] : null);
+        const needsReview=KIT_STAGE_NEEDED(indexCandidate,res,titles);
         const stagePromise=needsReview ? KIT_STAGE_MATCH(mm[1],kit) : Promise.resolve(null);
-        if (!needsReview) console.log("[Kuro Metadata] index skipped: " + (res.length ? "unique exact live title" : "no live candidates"));
+        if (!needsReview) console.log("[Kuro Metadata] index skipped: " + (res.length ? "unique exact/equivalent live title" : "no live candidates"));
         if (!pick) {
             KIT_AMBIG = null;
-            pick = await KIT_VERIFY(res, titles, kit.type);
+            // Prefer the complete, equivalent title; generic Season 2 matches
+            // are not relevant unless the usual matcher has no such candidate.
+            pick = await KIT_VERIFY(notationReview||res, titles, kit.type);
         }
         const indexSlug=await stagePromise;
         if (!pick) pick=await KIT_STAGE_RECOVER(res,titles,kit.type,[],indexSlug);
@@ -838,6 +862,6 @@ async function X(id,type,season,episode) {
     const streams=await KIT(id,episode);
     return Array.isArray(streams)?streams.filter(Boolean):[];
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={getStreams:X,onSettings,KIT_STAGE_ELIGIBLE,KIT_STAGE_SLUG,KIT_STAGE_MATCH,KIT_STAGE_RECONCILE,KIT_STAGE_RECOVER,KIT_STAGE_NEEDED};
+if(typeof module!=="undefined"&&module.exports)module.exports={getStreams:X,onSettings,KIT_STAGE_ELIGIBLE,KIT_STAGE_SLUG,KIT_STAGE_MATCH,KIT_STAGE_RECONCILE,KIT_STAGE_RECOVER,KIT_STAGE_NEEDED,KURO_META_EQ,KURO_META_MATCH,KIT_NOTATION_REVIEW};
 else {global.getStreams=X;global.onSettings=onSettings;}
 

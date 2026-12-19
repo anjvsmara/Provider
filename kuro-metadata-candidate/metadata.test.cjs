@@ -70,3 +70,19 @@ test("index skipped for exact unique title and empty search; reviewed only for u
   assert.equal(needed(other,[other,fx],["FX Senshi Kurumi-chan"]),true);
   assert.equal(needed(fx,[fx,{...fx,url:"/anime/other-remake"}],["FX Senshi Kurumi-chan"]),true);
 });
+test("user-reported Aoashi mismatch: explicit ordinal vs numeric season and spacing",()=>{
+  const {KURO_META_EQ:eq,KURO_META_MATCH:detail,KIT_NOTATION_REVIEW:review,KIT_STAGE_NEEDED:needed}=require("./kuro.js");
+  const titles=["Aoashi 2nd Season","アオアシ 第2期"];
+  const good={title:"Ao Ashi Season 2",url:"/anime/ao-ashi-season-2",type:"TV"};
+  assert.equal(eq(titles[0],good.title),true);
+  assert.equal(eq("Aoashi Season 1",good.title),false);
+  assert.equal(eq("Aoashi 2nd Season Part 2",good.title),false);
+  assert.equal(eq("Aoashi 2nd Season", "Ao Ashi Season 2 Special"),false);
+  assert.equal(eq("Rewrite Season 2",good.title),false);
+  assert.equal(eq("Aoashi",good.title),false);
+  assert.deepEqual(review([{title:"Rewrite Season 2",url:"/anime/rewrite-season-2"},good],titles),[good]);
+  assert.equal(detail({title:good.title,type:"TV"},titles,"tv"),true);
+  assert.equal(review([good],["Aoashi Season 2"]),null);
+  assert.equal(detail({title:good.title,type:"Movie"},titles,"tv"),false);
+  assert.equal(needed(good,[good],titles),false);
+});
