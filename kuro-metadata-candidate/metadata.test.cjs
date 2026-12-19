@@ -62,3 +62,19 @@ test("recovery considers only one real previously uninspected nonambiguous resul
   assert.equal(await recover([show],[],"tv",[],name,null,new Map([[show.url,"html"]]),check),null);
   assert.equal(calls,1);
 });
+test("current catalog app payload replaces legacy-card-only search",()=>{
+  const {KIT_CATALOG_SEARCH:parse}=require("./kuro.js");
+  const html=(anime,extra={},component="archive/Show")=>'<script class="[&>svg]" TYPE="application/json" data-page="app">'+JSON.stringify({component,props:{anime,...extra}})+'</script>';
+  const row={title:"FX Senshi Kurumi-chan",href:"/anime/fx-senshi-kurumi-chan"};
+  const x=parse(html([row,{title:"Other",href:"https://other.example/anime/no"},{title:"Traversal",href:"/anime/x/../evil"}]));
+  assert.equal(x.state,"partial");
+  assert.deepEqual(x.records,[{title:row.title,url:"https://kuronime.sbs/anime/fx-senshi-kurumi-chan"}]);
+  assert.equal(parse(html([])).state,"ok");
+  assert.equal(parse(html([])).records.length,0);
+  assert.equal(parse(html([row],{isLocked:true})).state,"restricted");
+  assert.equal(parse(html([row],{isPreview:true})).records.length,0);
+  assert.equal(parse(html([row],{},"unknown")).state,"invalid");
+  assert.equal(parse("<html>legacy markup</html>").state,"legacy");
+  assert.equal(parse(html([row])+html([row])).state,"invalid");
+  assert.equal(parse(html([row,{...row,title:"Wrong title"}])).records.length,0);
+});

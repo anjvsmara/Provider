@@ -170,8 +170,76 @@ async function P(t) {
         throw SC.delete(t), e;
     }
 }
+
+// Current public catalog schema observed in the earlier metadata audit.
+// Only read the catalog app payload; do not process player/source fields.
+function KIT_APP_PAGE(html) {
+    if (typeof html !== "string" || !html.trim() || html.length > 5*1024*1024)
+        return {state:"invalid"};
+    const tags = /<!--[\s\S]*?-->|<script\b((?:"[^"]*"|'[^']*'|[^'">])*)>([\s\S]*?)<\/script\s*>/gi;
+    let payload;
+    for (const match of html.matchAll(tags)) {
+        if (match[1] === undefined) continue;
+        const attrs = new Map();
+        const re = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+)))?/g;
+        for (const a of match[1].matchAll(re)) {
+            const key=a[1].toLowerCase();
+            if (!attrs.has(key)) attrs.set(key,a[2]??a[3]??a[4]??"");
+        }
+        if (attrs.get("data-page") !== "app" || String(attrs.get("type")).toLowerCase() !== "application/json") continue;
+        if (payload !== undefined) return {state:"invalid"};
+        payload=match[2];
+    }
+    if (payload === undefined) return {state:"legacy"};
+    try {
+        const page=JSON.parse(payload);
+        if (!page || !page.props || typeof page.props !== "object" || Array.isArray(page.props)) return {state:"invalid"};
+        if (page.props.isLocked === true || page.props.isPreview === true) return {state:"restricted"};
+        return {state:"ok",page};
+    } catch (_) { return {state:"invalid"}; }
+}
+function KIT_CATALOG_PATH(href) {
+    if (typeof href !== "string" || href.includes("\\")) return null;
+    const origin = new URL(e).origin;
+    const raw = href.startsWith(origin + "/") ? href.slice(origin.length) : href;
+    const m = /^\/anime\/([^/?#]+)\/?$/.exec(raw);
+    if (!m || !/^(?:\p{L}|\p{N}|[-_]|%[0-9a-f]{2})+$/iu.test(m[1])) return null;
+    try {
+        const slug=decodeURIComponent(m[1]);
+        if (!/^[\p{L}\p{N}_-]+$/u.test(slug)) return null;
+        return {slug,url:origin+raw};
+    } catch (_) { return null; }
+}
+function KIT_CATALOG_SEARCH(html) {
+    const p=KIT_APP_PAGE(html);
+    if (p.state !== "ok") return {state:p.state,records:[]};
+    if (p.page.component !== "archive/Show" || !Array.isArray(p.page.props.anime))
+        return {state:"invalid",records:[]};
+    const rows=p.page.props.anime;
+    const bySlug=new Map(), conflicts=new Set();
+    let skipped=0;
+    for (const row of rows) {
+        const path=row && KIT_CATALOG_PATH(row.href);
+        const title=row && typeof row.title === "string" ? row.title.trim() : "";
+        if (!path || !title) { skipped++; continue; }
+        const item={title,url:path.url};
+        if (bySlug.has(path.slug)) {
+            if (bySlug.get(path.slug).title !== title) conflicts.add(path.slug);
+        } else bySlug.set(path.slug,item);
+    }
+    for (const slug of conflicts) bySlug.delete(slug);
+    return {state:skipped||conflicts.size?"partial":"ok",records:[...bySlug.values()],input:rows.length,skipped,conflicts:conflicts.size};
+}
 async function PR(t) {
-    const n = (await m(`${e}/?s=${encodeURIComponent(t)}`, { headers: { Referer: e } })).split(/<div[^>]*\bid=["']sidebar["']/i)[0], r = [], i = /<article\b[^>]*class="[^"]*\bbs\b[^"]*"[^>]*>([\s\S]*?)<\/article>/gi;
+    const html = await m(`${e}/?s=${encodeURIComponent(t)}`, { headers: { Referer: e } });
+    const current = KIT_CATALOG_SEARCH(html);
+    if (current.state !== "legacy") {
+        console.log("[Kuro Metadata] catalog=" + current.state + " rows=" + (current.input??0) + " accepted=" + current.records.length);
+        if (current.state === "restricted") throw Error("Akses metadata katalog dibatasi situs");
+        if (current.state === "invalid") throw Error("Format metadata katalog tidak dikenali");
+        return current.records;
+    }
+    const n = html.split(/<div[^>]*\bid=["']sidebar["']/i)[0], r = [], i = /<article\b[^>]*class="[^"]*\bbs\b[^"]*"[^>]*>([\s\S]*?)<\/article>/gi;
     let a;
     for (; null !== (a = i.exec(n));) {
         const t = I(a[1]);
@@ -865,5 +933,5 @@ async function X(id, type, season, episode) {
 }
 
 "undefined" != typeof module && module.exports
-    ? (module.exports = { getStreams: X, onSettings, KIT_STAGE_ELIGIBLE, KIT_STAGE_SLUG, KIT_STAGE_RESULTS, KIT_STAGE_MATCH, KIT_STAGE_RECONCILE, KIT_STAGE_RECOVER })
+    ? (module.exports = { getStreams: X, onSettings, KIT_STAGE_ELIGIBLE, KIT_STAGE_SLUG, KIT_STAGE_RESULTS, KIT_STAGE_MATCH, KIT_STAGE_RECONCILE, KIT_STAGE_RECOVER, KIT_CATALOG_SEARCH, KIT_APP_PAGE })
     : (global.getStreams = X, global.onSettings = onSettings);
