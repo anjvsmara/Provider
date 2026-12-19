@@ -1861,6 +1861,13 @@ function showUrlFromEpisode(url) {
 }
 
 
+// The search origin and the catalog origin can differ after a domain move.
+// Match the entire URL, including the exact title slug and a trusted HTTPS origin.
+function exactCatalogUrl(url, title) {
+    const path = "/anime/" + slugify(title) + "/";
+    return url === BASE_URL + path || url === "https://v1.samehadaku.si" + path;
+}
+
 async function searchShows(query) {
     const url = BASE_URL + "/?s=" + encodeURIComponent(query).replace(/%20/g, "+");
     const html = await fetchText(url);
@@ -2871,8 +2878,13 @@ async function getStreams(kitsuInput, mediaType, season, episode) {
                 const rows = await cachedSearchShows(cleanQuery(primary), searchCache);
                 const hits = findMatches(rows, info.titles, seasonNum, mediaType);
                 const hit = hits.length === 1 ? hits[0] : null;
+                debug("PRIMARY CHECK", {
+                    rows: rows.length, matches: hits.length,
+                    titleOk: !!hit && hit.key === normalizeTitle(info.title),
+                    urlOk: !!hit && exactCatalogUrl(hit.url, info.title)
+                });
                 if (hit && hit.key === normalizeTitle(info.title) &&
-                    hit.url === BASE_URL + "/anime/" + slugify(info.title) + "/") {
+                    exactCatalogUrl(hit.url, info.title)) {
                     const episodes = await episodesFor(hit.url);
                     const exact = episodes.filter(item => item.episodeNum === epNum);
                     if (exact.length === 1) {
