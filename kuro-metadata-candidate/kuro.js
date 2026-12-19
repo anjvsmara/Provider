@@ -76,7 +76,7 @@ function S(t, e, r) {
     }
     return null;
 }
-function O(t) { return { name: t.slice(0, 400), title: "DEBUG", url: "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4", quality: "360p" }; }
+function O(t) { console.log("[Kuro Experimental] "+String(t).slice(0,400)); return null; }
 const x = ["240p", "360p", "480p"], v = ["720p", "1080p"];
 function k(t) { const e = new Set, n = t.filter(t => !e.has(t.url) && (e.add(t.url), !0)); return n.some(t => v.indexOf(t.quality) >= 0) ? n.filter(t => x.indexOf(t.quality) < 0) : n; }
 async function N(t, e, r) {
@@ -170,104 +170,54 @@ async function P(t) {
         throw SC.delete(t), e;
     }
 }
-
-// Current public catalog schema observed in the earlier metadata audit.
-// Only read the catalog app payload; do not process player/source fields.
-function KIT_APP_PAGE(html) {
-    if (typeof html !== "string" || !html.trim() || html.length > 5*1024*1024)
-        return {state:"invalid"};
-    const tags = /<!--[\s\S]*?-->|<script\b((?:"[^"]*"|'[^']*'|[^'">])*)>([\s\S]*?)<\/script\s*>/gi;
-    let payload;
-    for (const match of html.matchAll(tags)) {
-        if (match[1] === undefined) continue;
-        const attrs = new Map();
-        const re = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+)))?/g;
-        for (const a of match[1].matchAll(re)) {
-            const key=a[1].toLowerCase();
-            if (!attrs.has(key)) attrs.set(key,a[2]??a[3]??a[4]??"");
-        }
-        if (attrs.get("data-page") !== "app" || String(attrs.get("type")).toLowerCase() !== "application/json") continue;
-        if (payload !== undefined) return {state:"invalid"};
-        payload=match[2];
+function KURO_SEARCH_PARSE(html) {
+    const match = String(html).match(/<script\b(?=[^>]*\bdata-page=["']app["'])(?=[^>]*\btype=["']application\/json["'])[^>]*>([\s\S]*?)<\/script>/i);
+    if (!match) throw new Error('Format halaman pencarian tidak dikenal');
+    const page = JSON.parse(match[1]);
+    if (page.component !== 'archive/Show' || !Array.isArray(page.props && page.props.anime)) throw new Error('Data pencarian tidak tersedia');
+    if (page.props.isLocked === true) throw new Error('Pencarian dibatasi situs');
+    const seen = new Set();
+    const result = [];
+    for (const item of page.props.anime) {
+        if (!item || typeof item.title !== 'string' || typeof item.href !== 'string') continue;
+        const title = item.title.trim();
+        const path = item.href.startsWith(e + '/') ? item.href.slice(e.length) : item.href;
+        if (!title || !/^\/anime\/[a-z0-9%_-]+\/?$/i.test(path)) continue;
+        const url = e + path.replace(/\/$/, '');
+        if (seen.has(url)) continue;
+        seen.add(url);
+        result.push({ title, url, type: item.type });
     }
-    if (payload === undefined) return {state:"legacy"};
-    try {
-        const page=JSON.parse(payload);
-        if (!page || !page.props || typeof page.props !== "object" || Array.isArray(page.props)) return {state:"invalid"};
-        if (page.props.isLocked === true || page.props.isPreview === true) return {state:"restricted"};
-        return {state:"ok",page};
-    } catch (_) { return {state:"invalid"}; }
-}
-function KIT_CATALOG_PATH(href) {
-    if (typeof href !== "string" || href.includes("\\")) return null;
-    const origin = new URL(e).origin;
-    const raw = href.startsWith(origin + "/") ? href.slice(origin.length) : href;
-    const m = /^\/anime\/([^/?#]+)\/?$/.exec(raw);
-    if (!m || !/^(?:\p{L}|\p{N}|[-_]|%[0-9a-f]{2})+$/iu.test(m[1])) return null;
-    try {
-        const slug=decodeURIComponent(m[1]);
-        if (!/^[\p{L}\p{N}_-]+$/u.test(slug)) return null;
-        return {slug,url:origin+raw};
-    } catch (_) { return null; }
-}
-function KIT_CATALOG_SEARCH(html) {
-    const p=KIT_APP_PAGE(html);
-    if (p.state !== "ok") return {state:p.state,records:[]};
-    if (p.page.component !== "archive/Show" || !Array.isArray(p.page.props.anime))
-        return {state:"invalid",records:[]};
-    const rows=p.page.props.anime;
-    const bySlug=new Map(), conflicts=new Set();
-    let skipped=0;
-    for (const row of rows) {
-        const path=row && KIT_CATALOG_PATH(row.href);
-        const title=row && typeof row.title === "string" ? row.title.trim() : "";
-        if (!path || !title) { skipped++; continue; }
-        const item={title,url:path.url};
-        if (bySlug.has(path.slug)) {
-            if (bySlug.get(path.slug).title !== title) conflicts.add(path.slug);
-        } else bySlug.set(path.slug,item);
-    }
-    for (const slug of conflicts) bySlug.delete(slug);
-    return {state:skipped||conflicts.size?"partial":"ok",records:[...bySlug.values()],input:rows.length,skipped,conflicts:conflicts.size};
+    return result;
 }
 async function PR(t) {
-    const html = await m(`${e}/?s=${encodeURIComponent(t)}`, { headers: { Referer: e } });
-    const current = KIT_CATALOG_SEARCH(html);
-    if (current.state !== "legacy") {
-        console.log("[Kuro Metadata] catalog=" + current.state + " rows=" + (current.input??0) + " accepted=" + current.records.length);
-        if (current.state === "restricted") throw Error("Akses metadata katalog dibatasi situs");
-        if (current.state === "invalid") throw Error("Format metadata katalog tidak dikenali");
-        return current.records;
-    }
-    const n = html.split(/<div[^>]*\bid=["']sidebar["']/i)[0], r = [], i = /<article\b[^>]*class="[^"]*\bbs\b[^"]*"[^>]*>([\s\S]*?)<\/article>/gi;
-    let a;
-    for (; null !== (a = i.exec(n));) {
-        const t = I(a[1]);
-        t && r.push(t);
-    }
-    for (const t of A(n)) {
-        if (!/\bseries\b/.test(f(t.tag, "class") || ""))
-            continue;
-        const e = f(t.tag, "href");
-        if (!e || e.indexOf("/anime/") < 0)
-            continue;
-        const n = f(t.tag, "title") || c(t.inner);
-        n && r.push({ title: n.trim(), url: e.trim() });
-    }
-    const s = new Set;
-    return r.filter(t => !s.has(t.url) && (s.add(t.url), !0));
+    return KURO_SEARCH_PARSE(await m(e + "/anime?q=" + encodeURIComponent(t), {headers:{Referer:e}}));
 }
+
+function KURO_EP_LINK(href, base=e) {
+    try {
+        const url = new URL(href, base);
+        if (url.origin !== new URL(e).origin) return null;
+        const path = url.pathname.replace(/\/+$/, "");
+        const match = path.match(/^\/(?:nonton-)?(.+)-episode-(\d+(?:\.\d+)?)(?:-subtitle-indonesia)?$/i);
+        if (!match || match[1].includes("/")) return null;
+        return {slug: match[1], episodeNum: Number(match[2]), url: url.href};
+    } catch (_) { return null; }
+}
+function KURO_EP_LIST(html, showUrl) {
+    const slug = new URL(showUrl, e).pathname.replace(/\/+$/, "").split("/").pop();
+    const seen = new Set();
+    return A(html).flatMap(anchor => {
+        const hit = KURO_EP_LINK(f(anchor.tag, "href"), showUrl);
+        if (!hit || HOME_SLUG(hit.slug) !== HOME_SLUG(slug) || seen.has(hit.url)) return [];
+        seen.add(hit.url);
+        return [{title: c(anchor.inner) || f(anchor.tag,"title") || hit.slug, episodeNum: hit.episodeNum, url: hit.url}];
+    });
+}
+
 async function _(t) {
-    const n = KIT_SHOW_CACHE.get(t) || await m(t, { headers: { Referer: e } }), r = n.search(/class="[^"]*bixbox[^"]*bxcl/), i = r >= 0 ? n.slice(r) : n, a = [], s = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
-    let o;
-    for (; null !== (o = s.exec(i));) {
-        const t = A(o[1]).find(t => (f(t.tag, "href") || "").indexOf("/nonton-") >= 0);
-        if (!t)
-            continue;
-        const e = f(t.tag, "href"), n = c(t.inner), r = n.match(/Episode\s+(\d+(?:\.\d+)?)/i);
-        a.push({ title: n, episodeNum: r ? parseFloat(r[1]) : null, url: e.trim() });
-    }
-    return a;
+    const n = KIT_SHOW_CACHE.get(t) || await m(t, { headers: { Referer: e } });
+    return KURO_EP_LIST(n,t);
 }
 
 function HOME_SLUG(t) {
@@ -282,14 +232,12 @@ async function HOME_EPISODE(titles, episode) {
         for (const a of A(html)) {
             const href = f(a.tag, "href");
             if (!href) continue;
-            const path = href.split("?")[0].split("#")[0];
-            const match = path.match(/\/nonton-(.+)-episode-(\d+(?:\.\d+)?)(?:\/|$)/i);
-            if (!match || Number(match[2]) !== Number(episode)) continue;
-            if (!wanted.has(HOME_SLUG(match[1]))) continue;
+            const hit = KURO_EP_LINK(href,e);
+            if (!hit || hit.episodeNum !== Number(episode) || !wanted.has(HOME_SLUG(hit.slug))) continue;
             return {
-                title: c(a.inner) || f(a.tag, "title") || match[1],
-                episodeNum: Number(match[2]),
-                url: new URL(href, e).href
+                title: c(a.inner) || f(a.tag, "title") || hit.slug,
+                episodeNum: hit.episodeNum,
+                url: hit.url
             };
         }
     } catch (err) {}
@@ -305,65 +253,42 @@ async function R(t, e, n) {
     return o(await Promise.all(r.map(t => N(t, e))));
 }
 function U(t) { return (String(t || "").match(/^https?:\/\/([^\/]+)/) || [])[1] || "?"; }
-async function $(t) {
-    const n = await m(t, { headers: { Referer: e } }), i = n.match(/var\s+_0xa100d42aa\s*=\s*["']([^"']+)["']/);
-    if (!i)
-        return "halaman episode tidak punya sumber video", k(await R(n, t, new Set));
-    let l;
-    try {
-        const n = await m("https://animeku.org/api/v9/sources", { method: "POST", headers: { "Content-Type": "application/json", Origin: e, Referer: t, Accept: "application/json, text/plain, */*" }, body: JSON.stringify({ id: i[1] }) });
-
-        l = JSON.parse(n);
-
+const EXP_WORKER = "https://kuro-player-test.anjvsmara.workers.dev";
+function onSettings() {
+    return [
+      {type:"info",label:"Only use for media you have permission to integrate. This dedicated Worker token is stored in app settings; the current UI may show it as plain text."},
+      {type:"text",key:"workerToken",label:"Dedicated Worker token",isPassword:true,description:"Use only the scoped PROBE_TOKEN; never a Cloudflare account token."},
+      {type:"text",key:"stageEngineToken",label:"Metadata staging token (opsional)",isPassword:true,description:"STAGE_ENGINE_TOKEN untuk identitas yang belum pasti saja. Kosongkan untuk memakai Kuro lama. Jangan gunakan D1 API token."}
+    ];
+}
+function EXP_TOKEN() {
+    const cfg=typeof SCRAPER_SETTINGS==="object"&&SCRAPER_SETTINGS?SCRAPER_SETTINGS:{};
+    return typeof cfg.workerToken==="string"?cfg.workerToken.trim():"";
+}
+async function $(episodeUrl) {
+    const prefix="https://kuronime.sbs";
+    if(typeof episodeUrl!=="string"||!episodeUrl.startsWith(prefix+"/"))throw Error("URL episode tidak valid");
+    const path=episodeUrl.slice(prefix.length);
+    const hit=path.match(/^\/([a-z0-9]+(?:-[a-z0-9]+)*)-episode-(\d+(?:\.\d+)?)-subtitle-indonesia$/);
+    if(!hit)throw Error("Format episode belum didukung");
+    const token=EXP_TOKEN();
+    if(token.length<24)throw Error("Token Worker belum diatur");
+    const response=await fetch(EXP_WORKER+"/resolve",{method:"POST",redirect:"manual",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({path})});
+    if(response.status===401)throw Error("Token Worker ditolak");
+    if(response.status===403||response.status===428)throw Error("Akses episode tidak diizinkan atau perlu verifikasi");
+    if(response.status!==200)throw Error("Worker gagal (HTTP "+response.status+")");
+    const data=JSON.parse(await response.text());
+    if(data.result!=="EMBED_URL_OK")return [];
+    if(data.animeSlug!==hit[1]||data.episodeSlug!==path.slice(1)||Number(data.episode)!==Number(hit[2]))throw Error("Identitas episode tidak cocok");
+    if(!Array.isArray(data.embeds))return [];
+    const streams=[];
+    for(const item of data.embeds) {
+      if(!item||item.host!=="pixeldrain"||!["1080p","720p"].includes(item.quality)||typeof item.embed!=="string")continue;
+      if(!/^https:\/\/pixeldrain\.com\/u\/[a-zA-Z0-9_-]+(?:\?embed)?$/.test(item.embed))continue;
+      const stream=S(item.embed,episodeUrl,item.quality);
+      if(stream)streams.push(stream);
     }
-    catch (e) {
-        return "API sumber gagal: " + e.message, k(await R(n, t, new Set));
-    }
-    const u = l.mirror ? await h(l.mirror) : null;
-
-    u || ("mirror tidak bisa di-decode");
-    const c = function (t) {
-        const e = [];
-        if (!t)
-            return e;
-        if (t.embed)
-            for (const n in t.embed) {
-                const r = t.embed[n];
-                for (const t in r) {
-                    const i = r[t];
-                    i && 0 === i.indexOf("http") && e.push({ url: i, quality: n });
-                }
-            }
-        for (const n of ["filelions", "blog", "raw"]) {
-            const r = t[n];
-            r && 0 === r.indexOf("http") && e.push({ url: r, quality: "Auto" });
-        }
-        return e;
-    }(u);
-    r = c.map(t => U(t.url));
-    const f = c.filter(t => !s(t.url) && function (t) { const e = (t || "").toLowerCase(); return a.some(t => e.indexOf(t) >= 0) || w(t); }(t.url));
-    if (0 === f.length)
-        return c.length > 0 ? "semua host diskip/tidak didukung: " + r.join(",") : u && ("mirror kosong"), k(await R(n, t, new Set));
-    let d = [];
-    const fast = f
-        .filter(e => e.url.indexOf("pixeldrain.com") >= 0 || w(e.url))
-        .map(e => S(e.url, t, e.quality))
-        .filter(Boolean);
-
-    if (fast.length) {
-        d = fast;
-    } else {
-        const mp4 = f.filter(e => e.url.indexOf("mp4upload.com") >= 0);
-        d = o(await Promise.all(
-            mp4.map(e => N(e.url, t, e.quality).catch(() => []))
-        ));
-    }
-    if (0 === d.length) {
-        "host terdaftar tapi gagal di-resolve (kemungkinan mati/diubah): " + f.map(t => U(t.url)).join(",");
-        const e = new Set(f.map(t => t.url));
-        d = await R(n, t, e);
-    }
-    return k(d);
+    return k(streams);
 }
 const q = { 30984: { 17: 50 } }, K = t + "/mapping";
 const KIT_SEA = /(?:\b(\d+)(?:st|nd|rd|th)\s+season\b)|(?:\bseason\s*(\d+)\b)|(?:第\s*(\d+)\s*期)/i;
@@ -525,20 +450,13 @@ function KIT_PICK(results, titles) {
     return best ? best.item : null;
 }
 
-const KIT_OVERRIDE = {
-    "11": "Naruto Kecil",
-    "49444": "Bleach: Sennen Kessen-hen Final Part",
-};
+
 const KIT_EPISODE_OFFSET = {
     "45619": 12,
 };
 let KIT_AMBIG = null;
-
 // D1 pilot: optional metadata corroboration only, never a playback URL source.
 const KIT_STAGE_ENDPOINT = "https://anime-resolver-lab-stage.anjvsmara.workers.dev/v1/stage-match";
-function onSettings() {
-    return [{type:"text",key:"stageEngineToken",label:"Metadata staging token (opsional)",placeholder:"Masukkan token staging di perangkat",description:"Token STAGE_ENGINE_TOKEN untuk pencocokan identitas saja. Kosongkan untuk memakai pencocokan lama. Jangan gunakan D1 API token."}];
-}
 function KIT_STAGE_TOKEN() {
     const token = typeof SCRAPER_SETTINGS !== "undefined" && SCRAPER_SETTINGS && SCRAPER_SETTINGS.stageEngineToken;
     return typeof token === "string" ? token.trim() : "";
@@ -622,22 +540,17 @@ async function KIT_STAGE_RECOVER(results,titles,expectedType,movieAliases,slug,a
     }
     return null;
 }
-function KIT_STAGE_RESULTS(items) {
-    // The baseline reports errors by returning a public demo video. Never treat
-    // that diagnostic placeholder as a playable result for the requested title.
-    return Array.isArray(items) ? items.filter(x => {
-        if (!x || typeof x.url !== "string") return false;
-        if (x.title === "DEBUG" || /^https?:\/\/test-videos\.co\.uk\//i.test(x.url)) {
-            console.log("[Kuro Metadata] " + String(x.name || "No result").slice(0,400));
-            return false;
-        }
-        return /^https?:\/\//i.test(x.url);
-    }) : [];
+
+function KIT_STAGE_NEEDED(pick,results,titles) {
+    if (!results.length) return false;
+    if (!pick) return true;
+    const keys=new Set(titles.map(KURO_META_KEY).filter(Boolean));
+    const exact=results.filter(r=>keys.has(KURO_META_KEY(r.title)));
+    const unique=new Set(exact.map(r=>KIT_STAGE_SLUG(r.url)||r.url));
+    return !(unique.size===1 && keys.has(KURO_META_KEY(pick.title)) && unique.has(KIT_STAGE_SLUG(pick.url)||pick.url));
 }
 
 async function KIT_TITLES(kitId) {
-    if (KIT_OVERRIDE[kitId])
-        return { titles: [KIT_OVERRIDE[kitId]], type: null };
     const raw = JSON.parse(await m("https://kitsu.io/api/edge/anime/" + kitId));
     const at = raw.data.attributes || {};
     const kitsuJson = {data:{id:raw.data.id,type:raw.data.type,attributes:{
@@ -645,36 +558,85 @@ async function KIT_TITLES(kitId) {
         subtype:at.subtype,showType:at.showType,startDate:at.startDate,episodeCount:at.episodeCount
     }}};
     const names = at.titles || {};
-    const cand = [names.en_jp, at.canonicalTitle, names.en].concat(at.abbreviatedTitles || [])
-        .filter(x => x && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(x));
+    const cand = [names.en_jp, at.canonicalTitle, names.en, names.en_us, ...Object.values(names),
+        ...(Array.isArray(at.abbreviatedTitles) ? at.abbreviatedTitles : []),
+        ...(Array.isArray(at.synonyms) ? at.synonyms : []),
+        typeof at.slug === "string" ? at.slug.replace(/-/g," ") : ""]
+        .filter(x => typeof x === "string" && x.trim()).map(x=>x.trim());
     const type = String(at.subtype || at.showType || "").trim().toLowerCase();
     return {
-        titles: [...new Set(cand)],
+        titles: cand.filter((x,i)=>cand.findIndex(y=>KURO_META_KEY(y)===KURO_META_KEY(x))===i),
         movieAlias: names.en || names.en_us || null,
         type: type || null,
         kitsuJson
     };
 }
-async function KIT_SEARCH(titles) {
-    const seen = new Set();
-    const queries = [];
-    for (const q of titles.flatMap(x => [x, KIT_QUERY(x)])) {
-        const key = q.toLowerCase().replace(/\s+/g, " ").trim();
-        if (!key || seen.has(key))
-            continue;
-        seen.add(key);
-        queries.push(q);
-    }
-    const parts = await Promise.all(queries.slice(0, 4).map(q => T(q)));
-    const seenUrl = new Set();
-    return [].concat(...parts).filter(x => !seenUrl.has(x.url) && seenUrl.add(x.url));
+
+function KURO_META_KEY(value) {
+    return String(value||"").normalize("NFKC").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"");
 }
-function KIT_DEBUG(results, titles) {
+function KURO_META_ALIASES(anime) {
+    return [anime.title,anime.english,anime.japanese,...(Array.isArray(anime.synonyms)?anime.synonyms:[])].filter(x=>typeof x==="string").flatMap(x=>x.split(/[,;、，|]+/).concat([x])).map(x=>x.trim()).filter(Boolean);
+}
+function KURO_META_MATCH(anime,titles,expectedType) {
+    if(!anime||typeof anime.title!=="string")return false;
+    if(expectedType && String(anime.type||"").toLowerCase()!==expectedType)return false;
+    const season= titles.map(KIT_SEASON).find(x=>x!=null)??1;
+    const part=titles.map(KIT_PART).find(x=>x!=null)??null;
+    const actualSeason=KIT_SEASON(anime.title);
+    const actualPart=KIT_PART(anime.title);
+    if(actualSeason!=null&&actualSeason!==season || actualPart!=null&&actualPart!==part)return false;
+    const keys=new Set(titles.map(KURO_META_KEY).filter(Boolean));
+    return KURO_META_ALIASES(anime).some(alias=>{
+        if(!keys.has(KURO_META_KEY(alias)))return false;
+        return (actualSeason??KIT_SEASON(alias)??1)===season && (actualPart??KIT_PART(alias)??null)===part;
+    });
+}
+function KURO_META_PAGE(html,item) {
+    const match=String(html).match(/<script\b(?=[^>]*\bdata-page=["']app["'])(?=[^>]*\btype=["']application\/json["'])[^>]*>([\s\S]*?)<\/script>/i);
+    if(!match)return null;
+    const page=JSON.parse(match[1]);
+    if(page.props?.isLocked===true || page.props?.isPreview===true)return null;
+    const anime=page.props?.anime;
+    const slug=String(item.url||"").match(/\/anime\/([^/?#]+)\/?$/i)?.[1];
+    if(!slug||!anime||Array.isArray(anime)||anime.slug!==slug)return null;
+    return anime;
+}
+async function KIT_SEARCH(titles) {
+    const seen=new Set(),queries=[];
+    const add=q=>{
+        const key=KURO_META_KEY(q);
+        if(key&&!seen.has(key)){seen.add(key);queries.push(q);}
+    };
+    titles.slice(0,6).forEach(q=>{add(q);add(KIT_QUERY(q));});
+    const results=[],urls=new Set();
+    const merge=parts=>{for(const item of [].concat(...parts))if(!urls.has(item.url)){urls.add(item.url);results.push(item);}};
+    merge(await Promise.all(queries.slice(0,6).map(q=>T(q))));
+    if(results.some(item=>titles.some(title=>KURO_META_KEY(item.title)===KURO_META_KEY(title))))return results;
+    const fallback=[], roots=[];
+    for(const title of titles){
+        const root=title.replace(/\b(?:the\s+)?final\s+season\b|\b\d+(?:st|nd|rd|th)\s+season\b|\bseason\s*\d+\b|\b(?:part|cour)\s*\d+\b|第\s*\d+\s*期/gi," ").replace(/\s+/g," ").trim();
+        if(root&&KURO_META_KEY(root)!==KURO_META_KEY(title))roots.push(root);
+        const words=root.split(/\s+/).filter(Boolean);
+        if(words.length>=2){
+            const tail=words[words.length-1];
+            if(KURO_META_KEY(tail).length>=6)fallback.push(tail);
+            if(words.length>=3)fallback.push(words.slice(-2).join(" "));
+        }
+    }
+    const start=queries.length;
+    roots.forEach(add);
+    fallback.forEach(add);
+    const useful=queries.slice(start).filter(q=>!/^(?:(?:\d+(?:st|nd|rd|th)?|season|part|cour|final)\s*)+$/i.test(q));
+    merge(await Promise.all(useful.slice(0,3).map(q=>T(q))));
+    return results;
+}
+function KIT_DEBUG(results, titles, movie = false) {
     const title = titles[0] || "judul dari Kitsu";
     const candidates = results.slice(0, 3).map(item => item.title).filter(Boolean);
     if (!results.length)
-        return "Anime tidak ditemukan di Kuronime: " + title;
-    return "Judul belum cocok di Kuronime: " + title
+        return (movie ? "Film" : "Anime") + " tidak ada di situs: " + title;
+    return "Judul belum cocok: " + title
         + (candidates.length ? " | Kandidat pencarian: " + candidates.join(" / ") : "");
 }
 let KIT_SHOW_CACHE = new Map();
@@ -718,105 +680,60 @@ function KIT_PAGE_TEXT(html) {
     );
 }
 
-async function KIT_VERIFY(results, titles, expectedType, movieAliases) {
-    const entrySeason = KIT_ENTRY_SEASON(titles);
-    const entryPart = titles.map(KIT_PART).find(x => x != null) ?? null;
-
-    const anchors = [...new Set(titles
-        .map(KIT_ANCHOR_KEY)
-        .filter(k => k.length >= (expectedType === "movie" ? 8 : 18)))];
-
-    if (!anchors.length)
-        return null;
-
-    const cands = results.filter(r => {
-        if (expectedType === "movie") return true;
-        const ps = KIT_RESULT_SEASON(r);
-        const part = KIT_PART(r.title);
-        return (ps === entrySeason || ps == null)
-            && (entryPart == null || part == null || part === entryPart);
-    }).slice(0, expectedType === "movie" ? 12 : 8);
-
-    const checked = await Promise.all(cands.map(async r => {
-        try {
-            const html = await m(r.url, { headers: { Referer: e } });
-            KIT_SHOW_CACHE.set(r.url, html);
-
-            const pageType = KIT_PAGE_TYPE(html);
-            ;
-            if (expectedType === "movie") {
-                ;
-            }
-            if (expectedType && pageType !== expectedType)
-                return null;
-
-            const pageKey = KIT_PAGE_TEXT(html);
-            const anchorHits = anchors.filter(k => pageKey.includes(k));
-            if (expectedType === "movie") {
-                ;
-            }
-            if (anchorHits.length) return r;
-
-            if (expectedType === "movie" && movieAliases && movieAliases.length) {
-                const alt = KIT_ALT_TEXT(html);
-                ;
-                ;
-                ;
-                ;
-                ;
-
-                const generic = new Set(["demon", "slayer", "kimetsu", "no", "yaiba", "the", "movie"]);
-
-                for (const alias of movieAliases) {
-                    const words = KIT_BASE(alias).split(" ")
-                        .filter(w => w.length >= 3 && !generic.has(w));
-
-                    for (let i = 0; i < words.length - 1; i++) {
-                        const phrase = KIT_ANCHOR_KEY(words[i] + words[i + 1]);
-                        if (phrase.length >= 10 && alt.includes(phrase))
-                            return r;
-                    }
-                }
-            }
-            return null;
-        }
-        catch (err) {
-            return null;
-        }
+async function KIT_VERIFY(results,titles,expectedType,movieAliases) {
+    const season=titles.map(KIT_SEASON).find(x=>x!=null)??1;
+    const part=titles.map(KIT_PART).find(x=>x!=null)??null;
+    const candidates=results.filter(item=>{
+        const ps=KIT_RESULT_SEASON(item),pp=KIT_PART(item.title);
+        return (ps==null||ps===season)&&(pp==null||pp===part)&&(!item.type||!expectedType||String(item.type).toLowerCase()===expectedType);
+    }).map(item=>{
+        const words=String(item.title).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(x=>x.length>=3);
+        const score=Math.max(0,...titles.map(title=>{const set=new Set(title.toLowerCase().split(/[^\p{L}\p{N}]+/u));return words.filter(x=>set.has(x)).length;}));
+        return {item,score};
+    }).sort((a,b)=>b.score-a.score).slice(0,8);
+    const checked=await Promise.all(candidates.map(async ({item})=>{
+        try{
+            const html=await m(item.url,{headers:{Referer:e}});
+            const anime=KURO_META_PAGE(html,item);
+            if(!KURO_META_MATCH(anime,titles,expectedType))return null;
+            KIT_SHOW_CACHE.set(item.url,html);
+            return item;
+        }catch(_){return null;}
     }));
-
-    const hits = checked.filter(Boolean);
-
-    if (hits.length > 1) {
-        KIT_AMBIG = hits;
-        return null;
-    }
-
-    KIT_AMBIG = null;
-    return hits.length === 1 ? hits[0] : null;
+    const hits=checked.filter(Boolean);
+    KIT_AMBIG=hits.length>1?hits:null;
+    return hits.length===1?hits[0]:null;
 }
-
 async function KIT(raw, epParam) {
     try {
         const mm = String(raw).match(/^kitsu:(\d+)(?::(\d+))?/i);
         const ep = mm[2] ? Number(mm[2]) : (epParam == null ? null : Number(epParam));
         const siteEpisode = ep + (KIT_EPISODE_OFFSET[mm[1]] || 0);
         if (!ep)
-            return [O("Nomor episode tidak terbaca dari ID Kitsu")];
+            return [O("Nomor episode tidak valid")];
         const kit = await KIT_TITLES(mm[1]);
         const titles = kit.titles;
         KIT_SHOW_CACHE = new Map();
-        const [res, indexSlug] = await Promise.all([KIT_SEARCH(titles), KIT_STAGE_MATCH(mm[1],kit)]);
+        const res = (await KIT_SEARCH(titles)).filter(item=>!kit.type||!item.type||String(item.type).toLowerCase()===kit.type);
         let pick = KIT_PICK(res, titles);
+        // A fuzzy title is only a candidate; verify a structured alias before using it.
+        if(pick&&!titles.some(title=>KURO_META_KEY(title)===KURO_META_KEY(pick.title))) {
+            const exactSeason=titles.some(title=>KIT_SEASON(title)!=null&&KIT_SEASON(title)===KIT_RESULT_SEASON(pick)&&KIT_KEY(KIT_BASE(title))===KIT_KEY(KIT_BASE(pick.title))&&KIT_PART(title)===KIT_PART(pick.title));
+            if(!exactSeason)pick=null;
+        }
+        const needsReview=KIT_STAGE_NEEDED(pick,res,titles);
+        const stagePromise=needsReview ? KIT_STAGE_MATCH(mm[1],kit) : Promise.resolve(null);
+        if (!needsReview) console.log("[Kuro Metadata] index skipped: " + (res.length ? "unique exact live title" : "no live candidates"));
         if (!pick) {
             KIT_AMBIG = null;
             pick = await KIT_VERIFY(res, titles, kit.type);
         }
-        if (!pick) pick = await KIT_STAGE_RECOVER(res,titles,kit.type,[],indexSlug);
+        const indexSlug=await stagePromise;
+        if (!pick) pick=await KIT_STAGE_RECOVER(res,titles,kit.type,[],indexSlug);
         if (pick) {
-            const review = await KIT_STAGE_RECONCILE(pick,res,titles,kit.type,[],indexSlug);
+            const review=await KIT_STAGE_RECONCILE(pick,res,titles,kit.type,[],indexSlug);
             if (review.conflict) return [O("Identitas judul berbeda antara index dan metadata situs")];
-            pick = review.pick;
+            pick=review.pick;
         }
         if (!pick) {
             if (KIT_AMBIG)
@@ -837,12 +754,10 @@ async function KIT(raw, epParam) {
                 : null;
 
             return [O(nums.length
-                ? "Judul ditemukan: " + pick.title
-                    + " | Episode " + siteEpisode + " (Kitsu " + ep + ") tidak tersedia di Kuronime"
+                ? "Episode " + ep + " belum tersedia: " + pick.title + " | Nomor di situs: " + siteEpisode
                     + " | Episode terbaca: " + nums.length
                     + " | Rentang nomor: " + range
-                : "Judul ditemukan: " + pick.title
-                    + " | Daftar episode tidak tersedia atau tidak terbaca di Kuronime")];
+                : "Daftar episode belum tersedia: " + pick.title)];
         }
         const st = await $(hit.url);
         return st.length ? st : [O("Episode ditemukan, tetapi link stream tidak tersedia")];
@@ -856,34 +771,28 @@ async function KIT_MOVIE(raw) {
     try {
         const mm = String(raw).match(/^kitsu:(\d+)(?::\d+)?$/i);
         if (!mm)
-            return [O("ID movie Kitsu tidak valid")];
+            return [O("ID Kitsu tidak valid")];
 
         const kit = await KIT_TITLES(mm[1]);
         if (kit.type && kit.type !== "movie")
-            return [O("Data Kitsu bukan anime movie: " + kit.type)];
+            return [O("ID Kitsu bukan film: " + kit.type)];
 
         const titles = kit.titles || [];
         if (!titles.length)
-            return [O("Judul movie dari Kitsu kosong")];
+            return [O("Judul film dari Kitsu tidak tersedia")];
 
         const movieAliases = [kit.movieAlias].filter(Boolean);
         ;
 
         KIT_SHOW_CACHE = new Map();
-        const [results,indexSlug] = await Promise.all([KIT_SEARCH(titles), KIT_STAGE_MATCH(mm[1],kit)]);
-        let pick = await KIT_VERIFY(results, titles, "movie", movieAliases);
-        if (!pick) pick = await KIT_STAGE_RECOVER(results,titles,"movie",movieAliases,indexSlug);
-        if (pick) {
-            const review = await KIT_STAGE_RECONCILE(pick,results,titles,"movie",movieAliases,indexSlug);
-            if (review.conflict) return [O("Identitas movie berbeda antara index dan metadata situs")];
-            pick = review.pick;
-        }
+        const results = await KIT_SEARCH(titles);
+        const pick = await KIT_VERIFY(results, titles, "movie", movieAliases);
 
         if (!pick) {
             if (KIT_AMBIG)
-                return [O("Movie memiliki beberapa kandidat: " +
+                return [O("Ada beberapa judul yang cocok: " +
                     KIT_AMBIG.map(x => x.title).join(" / "))];
-            return [O(KIT_DEBUG(results, titles))];
+            return [O(KIT_DEBUG(results, titles, true))];
         }
 
         const html = KIT_SHOW_CACHE.get(pick.url) ||
@@ -899,13 +808,13 @@ async function KIT_MOVIE(raw) {
         );
 
         if (!watch)
-            return [O("Halaman movie ditemukan, tetapi link Nonton tidak ditemukan: " + pick.title)];
+            return [O("Film ditemukan, tetapi link episode tidak tersedia: " + pick.title)];
 
         const watchUrl = new URL(watch.url, pick.url).href;
         const streams = await $(watchUrl);
 
         if (!Array.isArray(streams))
-            return [O("Parser movie tidak menghasilkan daftar stream")];
+            return [O("Film ditemukan, tetapi link stream tidak tersedia")];
 
         const valid = streams.filter(x =>
             x && typeof x.url === "string" &&
@@ -915,23 +824,20 @@ async function KIT_MOVIE(raw) {
 
         return valid.length
             ? valid
-            : [O("Halaman movie ditemukan, tetapi stream valid belum tersedia")];
+            : [O("Film ditemukan, tetapi link stream tidak tersedia")];
 
     } catch (err) {
-        return [O("Movie gagal diproses: " + err.message)];
+        return [O("Pencarian gagal: " + err.message)];
     }
 }
 
-async function X(id, type, season, episode) {
-    const raw = String(id);
-    if (!/^kitsu:\d+(?::\d+)?$/i.test(raw)) {
-        console.log("[Kuro Metadata] ID tidak didukung: Kuro membutuhkan ID Kitsu");
-        return [];
-    }
-    const result = String(type) === "movie" ? await KIT_MOVIE(raw) : await KIT(raw,episode);
-    return KIT_STAGE_RESULTS(result);
+async function X(id,type,season,episode) {
+    if(String(type)==="movie") {O("Film belum didukung versi eksperimen");return [];}
+    if(!/^kitsu:\d+(?::\d+)?$/i.test(String(id))) {O("ID Kitsu tidak valid");return [];}
+    if(EXP_TOKEN().length<24) {O("Token Worker belum diatur");return [];}
+    const streams=await KIT(id,episode);
+    return Array.isArray(streams)?streams.filter(Boolean):[];
 }
+if(typeof module!=="undefined"&&module.exports)module.exports={getStreams:X,onSettings,KIT_STAGE_ELIGIBLE,KIT_STAGE_SLUG,KIT_STAGE_MATCH,KIT_STAGE_RECONCILE,KIT_STAGE_RECOVER,KIT_STAGE_NEEDED};
+else {global.getStreams=X;global.onSettings=onSettings;}
 
-"undefined" != typeof module && module.exports
-    ? (module.exports = { getStreams: X, onSettings, KIT_STAGE_ELIGIBLE, KIT_STAGE_SLUG, KIT_STAGE_RESULTS, KIT_STAGE_MATCH, KIT_STAGE_RECONCILE, KIT_STAGE_RECOVER, KIT_CATALOG_SEARCH, KIT_APP_PAGE })
-    : (global.getStreams = X, global.onSettings = onSettings);

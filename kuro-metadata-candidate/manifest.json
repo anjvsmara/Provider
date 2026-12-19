@@ -1,18 +1,24 @@
 {
   "name": "Kuro Metadata Candidate",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "scrapers": [
     {
       "id": "KuroMetadataCandidate",
       "name": "Kuro Metadata Candidate",
-      "description": "Baseline Kuro with optional captured-metadata corroboration; existing stream logic unchanged",
-      "version": "0.1.1",
+      "description": "Current Kuro TV baseline; optional metadata review only for uncertain identity",
+      "version": "0.1.2",
       "author": "anjvsmara",
-      "supportedTypes": ["movie", "tv"],
+      "supportedTypes": [
+        "tv"
+      ],
       "filename": "kuro.js",
       "enabled": true,
-      "contentLanguage": ["id"],
-      "formats": ["m3u8", "mp4"],
+      "contentLanguage": [
+        "id"
+      ],
+      "formats": [
+        "mp4"
+      ],
       "hasSettings": true
     }
   ]

@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {KIT_STAGE_ELIGIBLE:eligible,KIT_STAGE_SLUG:slug,KIT_STAGE_RESULTS:results,KIT_STAGE_MATCH:match,KIT_STAGE_RECONCILE:reconcile,getStreams} = require("./kuro.js");
+const {KIT_STAGE_ELIGIBLE:eligible,KIT_STAGE_SLUG:slug,KIT_STAGE_MATCH:match,KIT_STAGE_RECONCILE:reconcile,getStreams} = require("./kuro.js");
 const id="kitsu:7442", name="shingeki-no-kyojin";
 const body={catalogId:id,mode:"staging-metadata",metadataSource:"supplied_kitsu_metadata",match:{status:"matched",stop:false,next:"metadata_verification",slug:name,candidates:[{slug:name,status:"eligible",evidenceLevel:"captured_metadata"}]}};
 const show={url:"/anime/"+name,title:"A"},other={url:"/anime/other",title:"B"};
@@ -16,10 +16,9 @@ test("same-origin current candidate URL only",()=>{
   assert.equal(slug("/anime/"+name+"?x=1"),null);
   assert.equal(slug("/nonton-other-episode-1"),null);
 });
-test("diagnostic demo is not a video result, invalid id returns empty",async()=>{
-  const good={url:"https://example.com/open-sample.mp4",quality:"720p"};
-  assert.deepEqual(results([good,null,{title:"DEBUG",url:"https://example.com/debug.mp4"},{url:"https://test-videos.co.uk/sample.mp4"}]),[good]);
+test("unsupported or invalid ID keeps original working entrypoint behavior",async()=>{
   assert.deepEqual(await getStreams("bad","tv",1,1),[]);
+  assert.deepEqual(await getStreams("kitsu:1","movie"),[]);
 });
 test("stage request is optional, scoped and uses only supplied metadata",async()=>{
   const previous=global.fetch;
@@ -62,19 +61,12 @@ test("recovery considers only one real previously uninspected nonambiguous resul
   assert.equal(await recover([show],[],"tv",[],name,null,new Map([[show.url,"html"]]),check),null);
   assert.equal(calls,1);
 });
-test("current catalog app payload replaces legacy-card-only search",()=>{
-  const {KIT_CATALOG_SEARCH:parse}=require("./kuro.js");
-  const html=(anime,extra={},component="archive/Show")=>'<script class="[&>svg]" TYPE="application/json" data-page="app">'+JSON.stringify({component,props:{anime,...extra}})+'</script>';
-  const row={title:"FX Senshi Kurumi-chan",href:"/anime/fx-senshi-kurumi-chan"};
-  const x=parse(html([row,{title:"Other",href:"https://other.example/anime/no"},{title:"Traversal",href:"/anime/x/../evil"}]));
-  assert.equal(x.state,"partial");
-  assert.deepEqual(x.records,[{title:row.title,url:"https://kuronime.sbs/anime/fx-senshi-kurumi-chan"}]);
-  assert.equal(parse(html([])).state,"ok");
-  assert.equal(parse(html([])).records.length,0);
-  assert.equal(parse(html([row],{isLocked:true})).state,"restricted");
-  assert.equal(parse(html([row],{isPreview:true})).records.length,0);
-  assert.equal(parse(html([row],{},"unknown")).state,"invalid");
-  assert.equal(parse("<html>legacy markup</html>").state,"legacy");
-  assert.equal(parse(html([row])+html([row])).state,"invalid");
-  assert.equal(parse(html([row,{...row,title:"Wrong title"}])).records.length,0);
+test("index skipped for exact unique title and empty search; reviewed only for uncertainty",()=>{
+  const {KIT_STAGE_NEEDED:needed}=require("./kuro.js");
+  const fx={title:"FX Senshi Kurumi-chan",url:"/anime/fx-senshi-kurumi-chan"};
+  assert.equal(needed(fx,[fx,other],["FX Senshi Kurumi-chan","FX Fighter Kurumi-chan"]),false);
+  assert.equal(needed(null,[],["Example"]),false);
+  assert.equal(needed(null,[fx],["FX Senshi Kurumi-chan"]),true);
+  assert.equal(needed(other,[other,fx],["FX Senshi Kurumi-chan"]),true);
+  assert.equal(needed(fx,[fx,{...fx,url:"/anime/other-remake"}],["FX Senshi Kurumi-chan"]),true);
 });
