@@ -1,5 +1,5 @@
 const PROVIDER_NAME = "AnikotoTV";
-const TMDB_API_KEY = "12a2dcb7267c7e76ad531ee5435fe12c";
+const TMDB_API_KEY = "439c478a771f35c05022f9feabcca01c";
 
 // Keys from megaplay.buzz/lib/e1-player.min.js
 const SOURCE_ENC_KEY = "i?LMTAx0Q6,:}50U";
@@ -591,9 +591,9 @@ async function getStreams(tmdbId, type, season, episode) {
         const subRes = await extractHLS(subUrl, srv.domain, "sub");
         if (!subRes) return null;
         return {
-          name: PROVIDER_NAME,
+          name: srv.id,
           quality: "1080p",
-          title: `${srv.id}${epLabel} (SUB)`,
+          title: `${PROVIDER_NAME}${epLabel} (SUB)`,
           url: subRes.url,
           subtitles: subRes.subtitles,
           headers: subRes.headers
