@@ -1,5 +1,5 @@
 const PROVIDER_NAME = "AnikotoTV";
-const TMDB_API_KEY = "439c478a771f35c05022f9feabcca01c";
+const TMDB_API_KEY = "12a2dcb7267c7e76ad531ee5435fe12c";
 
 // Keys from megaplay.buzz/lib/e1-player.min.js
 const SOURCE_ENC_KEY = "i?LMTAx0Q6,:}50U";
@@ -533,13 +533,18 @@ async function extractHLS(embedUrl, domain, streamType) {
     if (!rawFile) return null;
 
     const streamUrl = attachCdnToken(rawFile, streamType);
+    const streamHeaders = {
+      "Referer": `https://${domain}/`,
+      "Origin": `https://${domain}`
+    };
     const subtitles = [];
     if (Array.isArray(data.tracks)) {
       for (const track of data.tracks) {
         if ((track.kind === "captions" || track.kind === "subtitles") && track.file) {
           subtitles.push({
             url: track.file,
-            lang: track.label || "Unknown"
+            lang: track.label || "Unknown",
+            headers: streamHeaders
           });
         }
       }
@@ -548,10 +553,7 @@ async function extractHLS(embedUrl, domain, streamType) {
     return {
       url: streamUrl,
       subtitles,
-      headers: {
-        "Referer": `https://${domain}/`,
-        "Origin": `https://${domain}`
-      }
+      headers: streamHeaders
     };
   } catch (err) {
     console.error(`[${PROVIDER_NAME}] Extractor Error for ${domain}:`, err.message);
