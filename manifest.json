@@ -1,39 +1,15 @@
 {
-  "name": "Anime",
-  "version": "1.0.0",
+  "name": "Testing",
+  "version": "0.0.1",
   "scrapers": [
     {
-      "id": "Kuro",
-      "name": "Kuro",
+      "id": "Koto",
+      "name": "Koto",
       "description": "Streaming",
-      "version": "1.0.0",
+      "version": "0.0.1",
       "author": "anjvsmara",
       "supportedTypes": ["movie", "tv"],
-      "filename": "providers/kuro.js",
-      "enabled": true,
-      "contentLanguage": ["id"],
-      "formats": ["m3u8", "mp4"]
-    },
-    {
-      "id": "Same",
-      "name": "Same",
-      "description": "Streaming",
-      "version": "1.0.0",
-      "author": "anjvsmara",
-      "supportedTypes": ["movie", "tv"],
-      "filename": "providers/same.js",
-      "enabled": true,
-      "contentLanguage": ["id"],
-      "formats": ["m3u8", "mp4"]
-    },
-    {
-      "id": "Hido",
-      "name": "Hido",
-      "description": "Streaming",
-      "version": "1.0.0",
-      "author": "anjvsmara",
-      "supportedTypes": ["movie", "tv"],
-      "filename": "providers/hido.js",
+      "filename": "providers/lokal.js",
       "enabled": true,
       "contentLanguage": ["id"],
       "formats": ["m3u8", "mp4"]
